@@ -1,0 +1,64 @@
+{
+  "id": "cuantify",
+  "name": "Cuantify",
+  "version": "0.4.0",
+  "author": "Cubays",
+  "description": {
+    "en": "Adds a Cuantify option to Length Quantize so new MIDI notes copy the length, velocity, or multi-note group of the last touched note(s).",
+    "zh": "在长度量化中加入 Cuantify 选项：新画的 MIDI 音符沿用最后碰过的音符（或多音符组）的长度、力度或整组形状。"
+  },
+  "cubase": ["16.0.5"],
+  "hotReload": false,
+  "dll": "cuantify.dll",
+  "skin": [],
+  "commands": [
+    { "id": "togglePitchLock", "label": { "en": "Toggle pitch lock", "zh": "开关音高锁定" } }
+  ],
+  "settings": [
+    {
+      "key": "velocitySource",
+      "type": "choice",
+      "label": { "en": "Velocity source", "zh": "力度来源" },
+      "default": "latest",
+      "options": [
+        { "value": "latest", "label": { "en": "Latest change wins", "zh": "最近设置优先" } },
+        { "value": "template", "label": { "en": "Follow template", "zh": "跟随模板" } },
+        { "value": "toolbar", "label": { "en": "Follow toolbar", "zh": "跟随工具栏" } }
+      ]
+    },
+    {
+      "key": "ghost",
+      "type": "bool",
+      "label": { "en": "Hover ghost preview", "zh": "悬停预览虚影" },
+      "default": true
+    },
+    {
+      "key": "groupTemplate",
+      "type": "bool",
+      "label": { "en": "Multi-select sets template", "zh": "多选记为模板" },
+      "default": true
+    },
+    {
+      "key": "ghostOtherValues",
+      "type": "bool",
+      "label": { "en": "Ghost for other Length Quantize values", "zh": "其它长度量化也显示虚影" },
+      "hint": { "en": "Also show the hover ghost when Length Quantize is not Cuantify: one note with Cubase's own insert length and the toolbar velocity.", "zh": "长度量化不是 Cuantify 时也显示悬停虚影：一个音符，使用 Cubase 自己的插入长度和工具栏力度。" },
+      "default": true
+    },
+    {
+      "key": "doubleClickFollows",
+      "type": "bool",
+      "label": { "en": "Double-click inserts follow Cuantify", "zh": "双击插入音符也跟随 Cuantify" },
+      "hint": { "en": "Off: double-clicking an empty spot with the Select tool inserts a plain note (Quantize Link length, toolbar velocity). On: it uses the template like a Draw click.", "zh": "关闭后，用选择工具双击空白处插入普通音符（Quantize Link 长度、工具栏力度）；开启时与绘制点击一样使用模板。" },
+      "default": true
+    },
+    {
+      "key": "dragThresholdPx",
+      "type": "int",
+      "label": { "en": "Draw drag threshold (px)", "zh": "绘制拖拽阈值（像素）" },
+      "default": 4,
+      "min": 0,
+      "max": 16
+    }
+  ]
+}

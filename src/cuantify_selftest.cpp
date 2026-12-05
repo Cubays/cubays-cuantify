@@ -1,0 +1,902 @@
+#include "cuantify_logic.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <string>
+#include <vector>
+
+namespace {
+
+using namespace cuantify;
+
+int g_failed = 0;
+int g_passed = 0;
+
+void check(bool cond, const char* expr, int line)
+{
+    if (cond) {
+        ++g_passed;
+    } else {
+        ++g_failed;
+        std::fprintf(stderr, "FAIL line %d: %s\n", line, expr);
+    }
+}
+
+#define CHECK(expr) check((expr), #expr, __LINE__)
+#define CHECK_NEAR(a, b, eps) check(std::fabs((a) - (b)) <= (eps), #a " ~= " #b, __LINE__)
+
+void testSettingsParsing()
+{
+    CHECK(parseBoolSetting("true", false) == true);
+    CHECK(parseBoolSetting("TRUE", false) == true);
+    CHECK(parseBoolSetting(" 1 ", false) == true);
+    CHECK(parseBoolSetting("false", true) == false);
+    CHECK(parseBoolSetting("0", true) == false);
+    CHECK(parseBoolSetting("garbage", true) == true);
+    CHECK(parseBoolSetting(nullptr, false) == false);
+
+    CHECK(parseThresholdSetting("4", 0) == 4);
+    CHECK(parseThresholdSetting("0", 4) == 0);
+    CHECK(parseThresholdSetting("16", 4) == 16);
+    CHECK(parseThresholdSetting("-5", 4) == 0);
+    CHECK(parseThresholdSetting("99", 4) == 16);
+    CHECK(parseThresholdSetting("bad", 4) == 4);
+    CHECK(parseThresholdSetting(nullptr, 4) == 4);
+}
+
+void testTemplateCaptureRules()
+{
+    TemplateState tpl;
+    GroupSnapshot snap;
+
+    // Empty initially
+    CHECK(!tpl.hasValue());
+    CHECK(!tpl.isGroup());
+
+    // Deselect (0 notes) does not change empty template
+    CHECK(!captureSelection(tpl, snap, {}, true));
+    CHECK(!tpl.hasValue());
+
+    // Invalid / non-positive lengths are rejected (never poison template with <= 0)
+    TemplateState badTpl;
+    CHECK(!captureSingleNote(badTpl, 0.0, 100, 60, 0));
+    CHECK(!captureSingleNote(badTpl, -120.0, 100, 60, 0));
+    CHECK(!captureSingleNote(badTpl, std::nan(""), 100, 60, 0));
+    CHECK(!badTpl.hasValue());
+
+    // Single note capture
+    CHECK(captureSelection(tpl, snap, { RawNote{ 480.0, 960.0, 60, 116, 101 } }, true));
+    CHECK(tpl.hasValue());
+    CHECK(!tpl.isGroup());
+    CHECK(tpl.kind == TemplateKind::Single);
+    CHECK_NEAR(tpl.anchorLengthTicks, 960.0, 1e-6);
+    CHECK(tpl.anchorVelocity == 116);
+
+    // Deselect keeps previous single template
+    CHECK(!captureSelection(tpl, snap, {}, true));
+    CHECK(tpl.kind == TemplateKind::Single);
+    CHECK_NEAR(tpl.anchorLengthTicks, 960.0, 1e-6);
+
+    // Multi-select with groupTemplate=false keeps previous single template
+    std::vector<RawNote> chord = {
+        { 1920.0, 480.0, 72, 104, 1 }, // C4
+        { 1920.0, 480.0, 65, 92,  2 }, // F3 (tied earliest, lowest -> anchor!)
+        { 1920.0, 480.0, 69, 86,  3 }, // A3
+    };
+    CHECK(!captureSelection(tpl, snap, chord, false));
+    CHECK(tpl.kind == TemplateKind::Single);
+    CHECK_NEAR(tpl.anchorLengthTicks, 960.0, 1e-6);
+
+    // Multi-select with groupTemplate=true captures group, anchor = earliest & lowest
+    CHECK(captureSelection(tpl, snap, chord, true));
+    CHECK(tpl.isGroup());
+    CHECK(tpl.items.size() == 3);
+    CHECK(snap.valid());
+    CHECK_NEAR(snap.notes[0].startTicks, 1920.0, 1e-6);
+    CHECK(snap.notes[0].pitch == 65);
+    CHECK(tpl.items[0].dp == 0 && tpl.items[0].dtTicks == 0.0 && tpl.items[0].velocity == 92);
+    CHECK(tpl.items[1].dp == 4 && tpl.items[1].dtTicks == 0.0 && tpl.items[1].velocity == 86);
+    CHECK(tpl.items[2].dp == 7 && tpl.items[2].dtTicks == 0.0 && tpl.items[2].velocity == 104);
+    CHECK_NEAR(tpl.anchorLengthTicks, 480.0, 1e-6);
+    CHECK(tpl.anchorVelocity == 92);
+
+    // Melodic phrase with staggered starts (anchor = earliest even if higher pitch!)
+    std::vector<RawNote> phrase = {
+        { 1200.0, 240.0, 60, 84, 11 }, // C3 later
+        { 960.0,  240.0, 67, 72, 12 }, // G3 earliest -> anchor
+        { 1440.0, 120.0, 71, 42, 13 }, // B3 latest
+    };
+    CHECK(captureSelection(tpl, snap, phrase, true));
+    CHECK(tpl.isGroup());
+    CHECK(snap.notes[0].pitch == 67);
+    CHECK_NEAR(snap.notes[0].startTicks, 960.0, 1e-6);
+    CHECK(tpl.items[0].dp == 0  && tpl.items[0].dtTicks == 0.0   && tpl.items[0].velocity == 72);
+    CHECK(tpl.items[1].dp == -7 && tpl.items[1].dtTicks == 240.0 && tpl.items[1].velocity == 84);
+    CHECK(tpl.items[2].dp == 4  && tpl.items[2].dtTicks == 480.0 && tpl.items[2].velocity == 42);
+
+    // Updating one item by ID preserves the group
+    CHECK(updateGroupSnapshotNote(tpl, snap, 13, 1440.0, 71, 360.0, 99));
+    CHECK(tpl.isGroup());
+    CHECK_NEAR(tpl.items[2].lengthTicks, 360.0, 1e-6);
+    CHECK(tpl.items[2].velocity == 99);
+
+    // Left-edge resize moving a later note earlier than the previous anchor re-normalizes anchor
+    CHECK(updateGroupSnapshotNote(tpl, snap, 11, 480.0, 60, 960.0, 88));
+    CHECK(tpl.isGroup());
+    CHECK(snap.notes[0].pitch == 60);
+    CHECK_NEAR(snap.notes[0].startTicks, 480.0, 1e-6);
+    CHECK(tpl.items[0].dp == 0 && tpl.items[0].dtTicks == 0.0 && tpl.items[0].lengthTicks == 960.0);
+    CHECK(tpl.items[1].dp == 7 && tpl.items[1].dtTicks == 480.0);
+}
+
+// H1 regression: strict weak ordering under near-tied floating-point timestamps and long chains.
+void testNearTiedStartsStrictWeakOrdering()
+{
+    // The exact cycle-inducing triple from review H1 in all 6 permutations.
+    std::vector<RawNote> base = {
+        { 0.0,    480.0, 70, 100, 1 },
+        { 0.8e-6, 480.0, 65, 90,  2 },
+        { 1.6e-6, 480.0, 60, 80,  3 },
+    };
+    int perm[3] = { 0, 1, 2 };
+    do {
+        std::vector<RawNote> input = { base[perm[0]], base[perm[1]], base[perm[2]] };
+        TemplateState tpl;
+        GroupSnapshot snap;
+        CHECK(captureSelection(tpl, snap, input, true));
+        CHECK(tpl.isGroup());
+        CHECK(tpl.items.size() == 3);
+        // Cluster 0 contains {0.0 (70), 0.8e-6 (65)} -> lowest pitch in cluster 0 is 65 (anchor).
+        // Cluster 1 contains {1.6e-6 (60)}. Order must be identical across all 6 input permutations.
+        CHECK(snap.notes[0].pitch == 65);
+        CHECK(snap.notes[1].pitch == 70);
+        CHECK(snap.notes[2].pitch == 60);
+        CHECK_NEAR(tpl.items[0].dtTicks, 0.0, 1e-9);
+    } while (std::next_permutation(perm, perm + 3));
+
+    // Large chain of 200 notes spaced by 0.5e-6 ticks in reverse pitch order (would break intransitive sort).
+    std::vector<RawNote> chain;
+    chain.reserve(200);
+    for (int i = 0; i < 200; ++i) {
+        chain.push_back(RawNote{
+            static_cast<double>(i) * 0.5e-6,
+            240.0,
+            127 - (i % 100),
+            100,
+            static_cast<uint64_t>(i + 1)
+        });
+    }
+    // Reverse and interleave to stress std::sort partitioning.
+    std::reverse(chain.begin(), chain.end());
+    TemplateState chainTpl;
+    GroupSnapshot chainSnap;
+    CHECK(captureSelection(chainTpl, chainSnap, chain, true));
+    CHECK(chainTpl.isGroup());
+    CHECK(chainTpl.items.size() == 200);
+    // Anchor must come from the earliest cluster {0.0, 0.5e-6, 1.0e-6} -> pitches {127, 126, 125} -> lowest is 125.
+    CHECK(chainSnap.notes[0].pitch == 125);
+    CHECK(chainTpl.items[0].dp == 0);
+    CHECK_NEAR(chainTpl.items[0].dtTicks, 0.0, 1e-9);
+}
+
+// M3 regression: sequential per-note left-edge resize of a chord + moved/transposed group updates.
+void testSequentialBatchLeftEdgeResizeAndMove()
+{
+    TemplateState tpl;
+    GroupSnapshot snap;
+    std::vector<RawNote> chord = {
+        { 480.0, 480.0, 60, 100, 501 }, // C3
+        { 480.0, 480.0, 64, 95,  502 }, // E3
+        { 480.0, 480.0, 67, 90,  503 }, // G3
+    };
+    CHECK(captureSelection(tpl, snap, chord, true));
+
+    // Left-edge drag by -240 ticks (start 480 -> 240, len 480 -> 720), delivered sequentially note by note.
+    CHECK(updateGroupSnapshotNote(tpl, snap, 501, 240.0, 60, 720.0, 100));
+    CHECK(updateGroupSnapshotNote(tpl, snap, 502, 240.0, 64, 720.0, 95));
+    CHECK(updateGroupSnapshotNote(tpl, snap, 503, 240.0, 67, 720.0, 90));
+
+    CHECK(tpl.isGroup());
+    CHECK(tpl.items.size() == 3);
+    CHECK_NEAR(tpl.anchorLengthTicks, 720.0, 1e-6);
+    CHECK(tpl.items[0].dp == 0 && tpl.items[0].dtTicks == 0.0 && std::fabs(tpl.items[0].lengthTicks - 720.0) < 1e-6);
+    CHECK(tpl.items[1].dp == 4 && tpl.items[1].dtTicks == 0.0 && std::fabs(tpl.items[1].lengthTicks - 720.0) < 1e-6);
+    CHECK(tpl.items[2].dp == 7 && tpl.items[2].dtTicks == 0.0 && std::fabs(tpl.items[2].lengthTicks - 720.0) < 1e-6);
+
+    // Moved (+1920 ticks) and transposed (+5 semitones) group still updates cleanly by note ID.
+    CHECK(updateGroupSnapshotNote(tpl, snap, 501, 2160.0, 65, 960.0, 110));
+    CHECK(updateGroupSnapshotNote(tpl, snap, 502, 2160.0, 69, 960.0, 105));
+    CHECK(updateGroupSnapshotNote(tpl, snap, 503, 2160.0, 72, 960.0, 100));
+    CHECK_NEAR(tpl.anchorLengthTicks, 960.0, 1e-6);
+    CHECK(tpl.anchorVelocity == 110);
+    CHECK(tpl.items[0].dp == 0 && tpl.items[1].dp == 4 && tpl.items[2].dp == 7);
+    CHECK(tpl.items[0].dtTicks == 0.0 && tpl.items[1].dtTicks == 0.0 && tpl.items[2].dtTicks == 0.0);
+}
+
+// H2 regression: multi-view SelectionSuppressor persists across synced ChangeEvents.
+void testSelectionSuppressorPersistence()
+{
+    SelectionSuppressor sup;
+    CHECK(!sup.isActive());
+    CHECK(!sup.matchesAndMaintain({ 10, 20, 30 }));
+
+    // Arm after a 3-note group stamp (or 2 surviving notes after pitch drop).
+    sup.arm({ 30, 10, 20 });
+    CHECK(sup.isActive());
+
+    // 1st ChangeEvent (PKeyEditViewer) in one order -> suppressed, stays armed!
+    CHECK(sup.matchesAndMaintain({ 10, 20, 30 }));
+    CHECK(sup.isActive());
+
+    // 2nd ChangeEvent (PMidiControllerView Velocity Lane) in another order -> STILL suppressed!
+    CHECK(sup.matchesAndMaintain({ 20, 30, 10 }));
+    CHECK(sup.isActive());
+
+    // 3rd ChangeEvent (extra CC lane) -> STILL suppressed!
+    CHECK(sup.matchesAndMaintain({ 30, 20, 10 }));
+    CHECK(sup.isActive());
+
+    // User clicks a different selection -> NOT suppressed, and disarms cleanly.
+    CHECK(!sup.matchesAndMaintain({ 10, 20 }));
+    CHECK(!sup.isActive());
+    CHECK(!sup.matchesAndMaintain({ 10, 20, 30 }));
+
+    // Arming with empty list leaves inactive.
+    sup.arm({});
+    CHECK(!sup.isActive());
+
+    // NEW-M1 regression: multi-viewer Undo/Redo arms multiple distinct ID sets simultaneously.
+    sup.clear();
+    sup.armAdditional({ 100, 101 });         // Key Editor post-undo selection
+    sup.armAdditional({ 200, 201, 202 });    // List Editor / 2nd Key Editor post-undo selection
+    sup.armAdditional({ 101, 100 });         // duplicate in different order -> deduplicated
+    sup.armAdditional({});                   // empty ignored
+    CHECK(sup.isActive());
+    CHECK(sup.setCount() == 2);
+
+    // Deferred ChangeEvents from both viewers and their synced velocity lanes are all suppressed.
+    CHECK(sup.matchesAndMaintain({ 101, 100 }));
+    CHECK(sup.isActive());
+    CHECK(sup.matchesAndMaintain({ 202, 200, 201 }));
+    CHECK(sup.isActive());
+    CHECK(sup.matchesAndMaintain({ 100, 101 }));
+    CHECK(sup.isActive());
+
+    // Any unrelated selection clears all armed sets.
+    CHECK(!sup.matchesAndMaintain({ 999 }));
+    CHECK(!sup.isActive());
+    CHECK(sup.setCount() == 0);
+}
+
+// NEW-M2 regression: same-membership refresh ChangeEvents do not recapture.
+void testSelectionIdCache()
+{
+    SelectionIdCache cache;
+    CHECK(cache.empty());
+    CHECK(!cache.matches({ 10, 20 }));
+
+    // Capture {10, 20, 30}
+    cache.set({ 30, 10, 20, 10 });
+    CHECK(!cache.empty());
+    // Same membership in any order matches -> refresh skipped
+    CHECK(cache.matches({ 10, 20, 30 }));
+    CHECK(cache.matches({ 20, 30, 10 }));
+    // Different membership does not match -> allows recapture
+    CHECK(!cache.matches({ 10, 20 }));
+    CHECK(!cache.matches({ 10, 20, 31 }));
+    CHECK(!cache.matches({}));
+
+    // Deselect clears cache so re-selecting the same note later recaptures it
+    cache.clear();
+    CHECK(cache.empty());
+    CHECK(!cache.matches({ 10, 20, 30 }));
+}
+
+// M5 regression: selection exceeding kMaxGroupTemplateNotes leaves existing template unchanged.
+void testOversizedSelectionLeavesTemplateUnchanged()
+{
+    TemplateState tpl;
+    GroupSnapshot snap;
+    CHECK(captureSingleNote(tpl, 480.0, 112, 60, 0));
+
+    // Exactly kMaxGroupTemplateNotes (256) succeeds.
+    std::vector<RawNote> atCap;
+    atCap.reserve(kMaxGroupTemplateNotes);
+    for (size_t i = 0; i < kMaxGroupTemplateNotes; ++i) {
+        atCap.push_back(RawNote{ static_cast<double>(i) * 120.0, 120.0, 60, 80, static_cast<uint64_t>(i + 1) });
+    }
+    CHECK(captureSelection(tpl, snap, atCap, true));
+    CHECK(tpl.isGroup());
+    CHECK(tpl.items.size() == kMaxGroupTemplateNotes);
+
+    // Reset to a distinct single-note template, then select 257 notes -> must leave template untouched.
+    CHECK(captureSingleNote(tpl, 960.0, 77, 60, 0));
+    std::vector<RawNote> overCap = atCap;
+    overCap.push_back(RawNote{ 99999.0, 120.0, 62, 80, 9999 });
+    CHECK(!captureSelection(tpl, snap, overCap, true));
+    CHECK(tpl.kind == TemplateKind::Single);
+    CHECK_NEAR(tpl.anchorLengthTicks, 960.0, 1e-6);
+    CHECK(tpl.anchorVelocity == 77);
+}
+
+void testGroupStampAndPitchDrop()
+{
+    TemplateState tpl;
+    GroupSnapshot snap;
+    std::vector<RawNote> notes = {
+        { 0.0,   480.0, 60, 90,  1 }, // anchor
+        { 120.0, 240.0, 72, 110, 2 }, // +12 st
+        { 240.0, 120.0, 48, 50,  3 }, // -12 st
+    };
+    CHECK(captureSelection(tpl, snap, notes, true));
+
+    // Normal stamp at C3 (60), template velocities
+    GroupStampResult r1 = buildGroupStamp(tpl, 3840.0, 60, true, 100);
+    CHECK(r1.droppedPitch == 0);
+    CHECK(r1.notes.size() == 3);
+    CHECK(r1.notes[0].isAnchor && r1.notes[0].pitch == 60 && r1.notes[0].startTicks == 3840.0 && r1.notes[0].velocity == 90);
+    CHECK(!r1.notes[1].isAnchor && r1.notes[1].pitch == 72 && r1.notes[1].startTicks == 3960.0 && r1.notes[1].velocity == 110);
+    CHECK(!r1.notes[2].isAnchor && r1.notes[2].pitch == 48 && r1.notes[2].startTicks == 4080.0 && r1.notes[2].velocity == 50);
+
+    // Copy velocity OFF -> all notes get stockVelocity
+    GroupStampResult r2 = buildGroupStamp(tpl, 0.0, 60, false, 77);
+    CHECK(r2.notes.size() == 3);
+    CHECK(r2.notes[0].velocity == 77 && r2.notes[1].velocity == 77 && r2.notes[2].velocity == 77);
+
+    // High pitch drop (> 127)
+    GroupStampResult rHigh = buildGroupStamp(tpl, 0.0, 120, true, 100);
+    CHECK(rHigh.droppedPitch == 1);
+    CHECK(rHigh.notes.size() == 2);
+    CHECK(rHigh.notes[0].pitch == 120 && rHigh.notes[1].pitch == 108);
+
+    // Low pitch drop (< 0)
+    GroupStampResult rLow = buildGroupStamp(tpl, 0.0, 5, true, 100);
+    CHECK(rLow.droppedPitch == 1);
+    CHECK(rLow.notes.size() == 2);
+    CHECK(rLow.notes[0].pitch == 5 && rLow.notes[1].pitch == 17);
+}
+
+void testDeltaResizeAndRelativeDrags()
+{
+    // Grow by +240 ticks
+    double dUp = computeGroupResizeDelta(720.0, 480.0);
+    CHECK_NEAR(dUp, 240.0, 1e-6);
+    CHECK_NEAR(applyGroupLengthDelta(480.0, dUp), 720.0, 1e-6);
+    CHECK_NEAR(applyGroupLengthDelta(120.0, dUp), 360.0, 1e-6);
+
+    // Shrink by -360 ticks: short note clamps at 1/128 = 15 ticks (no drift on drag back!)
+    double dDown = computeGroupResizeDelta(120.0, 480.0);
+    CHECK_NEAR(dDown, -360.0, 1e-6);
+    CHECK_NEAR(applyGroupLengthDelta(120.0, dDown), 15.0, 1e-6);
+    CHECK_NEAR(applyGroupLengthDelta(480.0, dDown), 120.0, 1e-6);
+
+    // Drag back out to delta = 0 -> short note returns to exact 120 ticks (no floor drift)
+    CHECK_NEAR(applyGroupLengthDelta(120.0, computeGroupResizeDelta(480.0, 480.0)), 120.0, 1e-6);
+
+    // Alt-pitch preservation & NEW-L1 out-of-range drop check (matches buildGroupStamp)
+    int32_t rp = -1;
+    CHECK(resolveRelativePitch(64, 4, rp) && rp == 68);
+    CHECK(resolveRelativePitch(120, 7, rp) && rp == 127);
+    CHECK(resolveRelativePitch(7, -7, rp) && rp == 0);
+    rp = 42;
+    CHECK(!resolveRelativePitch(125, 7, rp) && rp == 42); // > 127 dropped, outPitch untouched
+    CHECK(!resolveRelativePitch(121, 7, rp) && rp == 42);
+    CHECK(!resolveRelativePitch(2, -7, rp) && rp == 42);  // < 0 dropped, outPitch untouched
+    CHECK(!resolveRelativePitch(0, -1, rp) && rp == 42);
+    CHECK(computeRelativePitch(64, 4) == 68);
+    CHECK(computeRelativePitch(125, 7) == 127);
+    CHECK(computeRelativePitch(2, -7) == 0);
+
+    // Vertical velocity-drag relative preservation & 1..127 clamp
+    CHECK(computeRelativeVelocity(80, 110, 100) == 90);
+    CHECK(computeRelativeVelocity(120, 115, 100) == 127);
+    CHECK(computeRelativeVelocity(10, 50, 100) == 1);
+}
+
+void testLengthSnapLabels()
+{
+    // Menu item: "Quantize Link (Cuantify)" / zh "\u91CF\u5316\u94FE\u63A5 (Cuantify)"; closed toolbar box: plain "Cuantify" in both languages.
+    CHECK(formatLengthSnapLabelU16(true, false)  == u"Quantize Link (Cuantify)");
+    CHECK(formatLengthSnapLabelU16(true, true)   == u"\u91CF\u5316\u94FE\u63A5 (Cuantify)");
+    CHECK(formatLengthSnapLabelU16(false, false) == u"Cuantify");
+    CHECK(formatLengthSnapLabelU16(false, true)  == u"Cuantify");
+}
+
+void testDragThresholdLatch()
+{
+    DragThresholdLatch latch;
+    latch.reset(100);
+
+    // <= 4 px stays locked
+    CHECK(!latch.allowDrag(100, 4));
+    CHECK(!latch.allowDrag(104, 4));
+    CHECK(!latch.allowDrag(96, 4));
+
+    // Shift-move shifts reference without unlocking
+    latch.onShiftMove(200);
+    CHECK(!latch.allowDrag(204, 4));
+    CHECK(!latch.allowDrag(196, 4));
+
+    // > 4 px unlocks and latches even when dragging back to refX
+    CHECK(latch.allowDrag(205, 4));
+    CHECK(latch.allowDrag(200, 4));
+    CHECK(latch.allowDrag(199, 4));
+
+    // Threshold 0 disables deadzone immediately
+    latch.reset(50);
+    CHECK(latch.allowDrag(50, 0));
+}
+
+void testVelocitySourceSetting()
+{
+    CHECK(parseVelocitySource("latest", VelocitySource::Toolbar) == VelocitySource::Latest);
+    CHECK(parseVelocitySource("template", VelocitySource::Latest) == VelocitySource::Template);
+    CHECK(parseVelocitySource(" Toolbar ", VelocitySource::Latest) == VelocitySource::Toolbar);
+    CHECK(parseVelocitySource("TEMPLATE", VelocitySource::Latest) == VelocitySource::Template);
+    CHECK(parseVelocitySource("garbage", VelocitySource::Template) == VelocitySource::Template);
+    CHECK(parseVelocitySource("", VelocitySource::Toolbar) == VelocitySource::Toolbar);
+    CHECK(parseVelocitySource(nullptr, VelocitySource::Latest) == VelocitySource::Latest);
+    CHECK(std::string(velocitySourceName(VelocitySource::Latest)) == "latest");
+    CHECK(std::string(velocitySourceName(VelocitySource::Template)) == "template");
+    CHECK(std::string(velocitySourceName(VelocitySource::Toolbar)) == "toolbar");
+
+    // Nothing stored -> default (latest)
+    CHECK(resolveVelocitySource(nullptr, nullptr) == VelocitySource::Latest);
+    // Old copyVelocity=false -> toolbar; copyVelocity=true -> the default, latest
+    CHECK(resolveVelocitySource(nullptr, "false") == VelocitySource::Toolbar);
+    CHECK(resolveVelocitySource(nullptr, "0") == VelocitySource::Toolbar);
+    CHECK(resolveVelocitySource(nullptr, "true") == VelocitySource::Latest);
+    CHECK(resolveVelocitySource(nullptr, "garbage") == VelocitySource::Latest);
+    // A stored velocitySource wins over the old key
+    CHECK(resolveVelocitySource("template", "false") == VelocitySource::Template);
+    CHECK(resolveVelocitySource("latest", "false") == VelocitySource::Latest);
+    CHECK(resolveVelocitySource("toolbar", "true") == VelocitySource::Toolbar);
+    // An invalid stored value falls back to the old key
+    CHECK(resolveVelocitySource("garbage", "false") == VelocitySource::Toolbar);
+    CHECK(resolveVelocitySource("garbage", nullptr) == VelocitySource::Latest);
+
+    // Defaults of the Settings struct
+    Settings st;
+    CHECK(st.velocitySource == VelocitySource::Latest);
+    CHECK(st.ghost == true);
+    CHECK(st.groupTemplate == true);
+    CHECK(st.dragThresholdPx == 4);
+    CHECK(st.doubleClickFollows == true); // today's behaviour: a double-click insert follows Cuantify
+    CHECK(st.ghostOtherValues == true);
+}
+
+void testVelocityArbiterLatestWins()
+{
+    VelocityArbiter a;
+    // Fresh start: nothing given to a note yet -> the toolbar box governs
+    CHECK(a.winner == VelocityArbiter::Winner::Toolbar);
+    CHECK(!a.useTemplateVelocity(VelocitySource::Latest, true));
+    // No template: never the template's velocity, whatever the source
+    CHECK(!a.useTemplateVelocity(VelocitySource::Template, false));
+    CHECK(!a.useTemplateVelocity(VelocitySource::Latest, false));
+
+    // The user gives a velocity to a note -> template wins (latest), until the box is changed
+    a.onTemplateVelocityGiven();
+    CHECK(a.useTemplateVelocity(VelocitySource::Latest, true));
+    a.onToolbarChanged();
+    CHECK(!a.useTemplateVelocity(VelocitySource::Latest, true));
+    a.onTemplateVelocityGiven();
+    CHECK(a.useTemplateVelocity(VelocitySource::Latest, true));
+    a.onToolbarChanged();
+    a.onToolbarChanged(); // same side twice stays put
+    CHECK(!a.useTemplateVelocity(VelocitySource::Latest, true));
+
+    // Fixed sources ignore the ordering entirely
+    a.onTemplateVelocityGiven();
+    CHECK(a.useTemplateVelocity(VelocitySource::Template, true));
+    CHECK(!a.useTemplateVelocity(VelocitySource::Toolbar, true));
+    a.onToolbarChanged();
+    CHECK(a.useTemplateVelocity(VelocitySource::Template, true));
+    CHECK(!a.useTemplateVelocity(VelocitySource::Toolbar, true));
+
+    // Demo steps 7-9: box 60 then draw (60), note velocity 90 then draw (90), template mode, toolbar mode
+    VelocityArbiter d;
+    d.onToolbarChanged();                                        // box set to 60
+    CHECK(!d.useTemplateVelocity(VelocitySource::Latest, true)); // new note takes the box (60)
+    d.onTemplateVelocityGiven();                                 // a note's velocity set to 90
+    CHECK(d.useTemplateVelocity(VelocitySource::Latest, true));  // new note takes the template (90)
+    d.onToolbarChanged();                                        // box changed afterwards
+    CHECK(d.useTemplateVelocity(VelocitySource::Template, true));
+    CHECK(!d.useTemplateVelocity(VelocitySource::Toolbar, true));
+}
+
+void testGroupStampVelocityChoice()
+{
+    TemplateState tpl;
+    GroupSnapshot snap;
+    std::vector<RawNote> grp = {
+        { 0.0,   240.0, 60, 90, 1 },
+        { 120.0, 240.0, 64, 70, 2 },
+    };
+    CHECK(captureSelection(tpl, snap, grp, true));
+    GroupStampResult tv = buildGroupStamp(tpl, 0.0, 60, true, 33);
+    CHECK(tv.notes.size() == 2 && tv.notes[0].velocity == 90 && tv.notes[1].velocity == 70);
+    GroupStampResult bv = buildGroupStamp(tpl, 0.0, 60, false, 33);
+    CHECK(bv.notes.size() == 2 && bv.notes[0].velocity == 33 && bv.notes[1].velocity == 33);
+}
+
+void testSelectionVelocityRule()
+{
+    // A note Cubase just inserted with the box velocity (100) and auto-selected: nothing was given to it.
+    TemplateState one;
+    CHECK(captureSingleNote(one, 480.0, 100, 60, 0));
+    CHECK(!templateVelocityDiffers(one, 100));
+    // The user selects a note with another velocity: the template side comes in front.
+    CHECK(templateVelocityDiffers(one, 60));
+    // Groups: any differing velocity counts, all equal does not.
+    TemplateState grp;
+    GroupSnapshot snap;
+    std::vector<RawNote> same = { { 0.0, 240.0, 60, 90, 1 }, { 0.0, 240.0, 64, 90, 2 } };
+    CHECK(captureSelection(grp, snap, same, true));
+    CHECK(!templateVelocityDiffers(grp, 90));
+    CHECK(templateVelocityDiffers(grp, 91));
+    std::vector<RawNote> mixed = { { 0.0, 240.0, 60, 90, 1 }, { 0.0, 240.0, 64, 70, 2 } };
+    CHECK(captureSelection(grp, snap, mixed, true));
+    CHECK(templateVelocityDiffers(grp, 90));
+    // No template, unknown box value
+    TemplateState none;
+    CHECK(!templateVelocityDiffers(none, 100));
+    CHECK(templateVelocityDiffers(one, -1) == (clampVelocity(100) != clampVelocity(-1)));
+}
+
+void testGhostPlan()
+{
+    // No template yet: one note, stock length (0 = ask the viewer), toolbar velocity
+    TemplateState none;
+    GhostPlan p0 = buildGhostPlan(none, 64, false, 77);
+    CHECK(p0.notes.size() == 1);
+    CHECK(p0.notes[0].isAnchor && p0.notes[0].pitch == 64 && p0.notes[0].velocity == 77);
+    CHECK(p0.notes[0].dtTicks == 0.0 && p0.notes[0].lengthTicks == 0.0);
+    // Even when the source says template, no template -> the toolbar velocity
+    GhostPlan p0b = buildGhostPlan(none, 64, true, 77);
+    CHECK(p0b.notes.size() == 1 && p0b.notes[0].velocity == 77);
+
+    // Single note template
+    TemplateState single;
+    CHECK(captureSingleNote(single, 960.0, 116, 60, 0));
+    GhostPlan p1 = buildGhostPlan(single, 60, true, 80);
+    CHECK(p1.notes.size() == 1);
+    CHECK_NEAR(p1.notes[0].lengthTicks, 960.0, 1e-9);
+    CHECK(p1.notes[0].pitch == 60 && p1.notes[0].velocity == 116);
+    GhostPlan p1b = buildGhostPlan(single, 60, false, 80);
+    CHECK(p1b.notes.size() == 1 && p1b.notes[0].velocity == 80 && p1b.notes[0].lengthTicks == 960.0);
+
+    // Group: three notes, melodic (anchor = earliest note), hover at pitch 60
+    TemplateState grp;
+    GroupSnapshot snap;
+    std::vector<RawNote> notes = {
+        { 960.0,  240.0, 67, 72, 1 }, // anchor
+        { 1200.0, 240.0, 60, 84, 2 }, // +240 ticks, -7
+        { 1440.0, 120.0, 71, 42, 3 }, // +480 ticks, +4
+    };
+    CHECK(captureSelection(grp, snap, notes, true));
+    GhostPlan p2 = buildGhostPlan(grp, 60, true, 100);
+    CHECK(p2.notes.size() == 3 && p2.droppedPitch == 0);
+    CHECK(p2.notes[0].isAnchor && p2.notes[0].pitch == 60 && p2.notes[0].dtTicks == 0.0);
+    CHECK(p2.notes[1].pitch == 53 && p2.notes[1].dtTicks == 240.0 && p2.notes[1].velocity == 84);
+    CHECK(p2.notes[2].pitch == 64 && p2.notes[2].dtTicks == 480.0 && p2.notes[2].lengthTicks == 120.0);
+    CHECK(p2.notes[0].velocity == 72 && p2.notes[2].velocity == 42);
+    GhostPlan p2b = buildGhostPlan(grp, 60, false, 99);
+    CHECK(p2b.notes.size() == 3);
+    for (const auto& n : p2b.notes) CHECK(n.velocity == 99);
+
+    // Out-of-range drop: hover near the top, the +4 note would be 128 -> not shown, the others stay
+    GhostPlan p3 = buildGhostPlan(grp, 124, true, 100);
+    CHECK(p3.notes.size() == 2 && p3.droppedPitch == 1);
+    for (const auto& n : p3.notes) CHECK(n.pitch >= 0 && n.pitch <= 127);
+    // Hover near the bottom: the -7 note would be below 0
+    GhostPlan p4 = buildGhostPlan(grp, 3, true, 100);
+    CHECK(p4.notes.size() == 2 && p4.droppedPitch == 1);
+    CHECK(p4.notes[0].isAnchor && p4.notes[0].pitch == 3);
+    // Exactly at the edges stays
+    GhostPlan p5 = buildGhostPlan(grp, 7, true, 100);
+    CHECK(p5.notes.size() == 3 && p5.notes[1].pitch == 0);
+    GhostPlan p6 = buildGhostPlan(grp, 123, true, 100);
+    CHECK(p6.notes.size() == 3 && p6.notes[2].pitch == 127);
+    // Anchor itself outside 0..127: nothing at all
+    CHECK(buildGhostPlan(grp, 128, true, 100).notes.empty());
+    CHECK(buildGhostPlan(single, -1, true, 100).notes.empty());
+    CHECK(buildGhostPlan(none, 200, false, 100).notes.empty());
+}
+
+void testGhostGeometry()
+{
+    // Row height: (int)(zoom * 10 * 7/12 + 0.5)
+    CHECK(keyRowHeight(1.0) == 6);
+    CHECK(keyRowHeight(2.0) == 12);
+    CHECK(keyRowHeight(0.1) == 1);   // never below 1
+    CHECK(keyRowHeight(0.0) == 6);   // invalid zoom -> default zoom
+    CHECK(keyRowHeight(std::nan("")) == 6);
+
+    // Rect: width >= 1, right edge +1, top = bottom - rowH
+    PxRect a = ghostRect(100, 160, 500, 6);
+    CHECK(a.l == 100 && a.r == 161 && a.b == 500 && a.t == 494);
+    PxRect tiny = ghostRect(100, 100, 500, 6);   // zero width -> 1 px, then +1
+    CHECK(tiny.l == 100 && tiny.r == 102);
+    PxRect neg = ghostRect(100, 90, 500, 6);     // end before start -> 1 px, then +1
+    CHECK(neg.r == 102);
+
+    // Hover position -> ghost rects of a stamped group: same row height, offsets shift only x
+    PxRect g0 = ghostRect(100, 220, 500, 6);
+    PxRect g1 = ghostRect(220, 340, 524, 6);
+    CHECK(g0.t == 494 && g1.t == 518);
+
+    // Intersection with the dirty rect (inflated)
+    PxRect dirtyHit{ 150, 490, 400, 520 };
+    PxRect dirtyNear{ 163, 490, 400, 520 };
+    PxRect dirtyMiss{ 170, 490, 400, 520 };
+    PxRect dirtyFar{ 0, 0, 90, 100 };
+    CHECK(rectsIntersect(a, dirtyHit, 0));
+    CHECK(!rectsIntersect(a, dirtyMiss, 0));
+    CHECK(rectsIntersect(a, dirtyNear, 4));
+    CHECK(!rectsIntersect(a, dirtyFar, 4));
+    PxRect u = unionRect(g0, g1);
+    CHECK(u.l == 100 && u.r == 341 && u.t == 494 && u.b == 524);
+    PxRect infl = inflateRect(a, 2);
+    CHECK(infl.l == 98 && infl.t == 492 && infl.r == 163 && infl.b == 502);
+    PxRect expectA{ 100, 494, 161, 500 };
+    CHECK(a == expectA);
+}
+
+// Template anchor pitch capture (v3 pitch lock): every capture path stores the anchor's stored pitch.
+void testTemplateAnchorPitch()
+{
+    TemplateState tpl;
+    GroupSnapshot snap;
+    CHECK(tpl.anchorPitch == kNoAnchorPitch && !tpl.hasAnchorPitch() && tpl.anchorId == 0);
+
+    // Direct single capture, clamped into 0..127
+    CHECK(captureSingleNote(tpl, 480.0, 100, 72, 41));
+    CHECK(tpl.anchorPitch == 72 && tpl.hasAnchorPitch() && tpl.anchorId == 41);
+    CHECK(captureSingleNote(tpl, 480.0, 100, 200, 0));
+    CHECK(tpl.anchorPitch == 127);
+    CHECK(captureSingleNote(tpl, 480.0, 100, -3, 0));
+    CHECK(tpl.anchorPitch == 0 && tpl.hasAnchorPitch());
+
+    // A rejected capture leaves the previous anchor pitch alone
+    CHECK(captureSingleNote(tpl, 480.0, 100, 55, 0));
+    CHECK(!captureSingleNote(tpl, 0.0, 100, 90, 0));
+    CHECK(tpl.anchorPitch == 55);
+
+    // Single selected note
+    CHECK(captureSelection(tpl, snap, { RawNote{ 0.0, 240.0, 64, 90, 1 } }, true));
+    CHECK(tpl.kind == TemplateKind::Single && tpl.anchorPitch == 64 && tpl.anchorId == 1);
+
+    // Group: the anchor is the earliest note (lowest pitch when tied), not the lowest or highest overall
+    std::vector<RawNote> chord = {
+        { 480.0, 240.0, 72, 90, 1 },
+        { 480.0, 240.0, 65, 90, 2 }, // tied earliest, lowest -> anchor
+        { 480.0, 240.0, 69, 90, 3 },
+    };
+    CHECK(captureSelection(tpl, snap, chord, true));
+    CHECK(tpl.isGroup() && tpl.anchorPitch == 65 && tpl.anchorId == 2);
+    std::vector<RawNote> phrase = {
+        { 1200.0, 240.0, 60, 84, 11 },
+        { 960.0,  240.0, 67, 72, 12 }, // earliest -> anchor, although not the lowest
+        { 1440.0, 120.0, 71, 42, 13 },
+    };
+    CHECK(captureSelection(tpl, snap, phrase, true));
+    CHECK(tpl.isGroup() && tpl.anchorPitch == 67);
+
+    // Re-normalizing after an edit follows the new anchor
+    CHECK(updateGroupSnapshotNote(tpl, snap, 11, 480.0, 61, 960.0, 88));
+    CHECK(tpl.isGroup() && tpl.anchorPitch == 61);
+
+    // A selection that is rejected (groupTemplate off) keeps the old anchor pitch
+    CHECK(!captureSelection(tpl, snap, chord, false));
+    CHECK(tpl.anchorPitch == 61);
+
+    // The lock decision: lock on + template with an anchor pitch
+    TemplateState none;
+    CHECK(lockedAnchorPitch(tpl, true) == 61);
+    CHECK(lockedAnchorPitch(tpl, false) == kNoAnchorPitch);        // lock off: stock
+    CHECK(lockedAnchorPitch(none, true) == kNoAnchorPitch);        // no template: stock
+    CHECK(captureSingleNote(tpl, 480.0, 100, 0, 0));
+    CHECK(lockedAnchorPitch(tpl, true) == 0);                      // pitch 0 is a valid lock
+}
+
+// The stamp anchor rule: earliest note; notes starting within 1e-6 ticks of it tie; lowest pitch wins the tie.
+void testSelectionAnchorPitch()
+{
+    CHECK(selectionAnchorPitch({}) == kNoAnchorPitch);
+    CHECK(selectionAnchorPitch({ { 0.0, 0.0, 60, 90, 1 } }) == kNoAnchorPitch); // unusable (zero length)
+    CHECK(selectionAnchorPitch({ { 100.0, 240.0, 70, 90, 1 } }) == 70);
+
+    // Earliest wins over lower pitch
+    CHECK(selectionAnchorPitch({ { 480.0, 240.0, 50, 90, 1 }, { 240.0, 240.0, 80, 90, 2 } }) == 80);
+    // Exact tie: lowest pitch
+    CHECK(selectionAnchorPitch({ { 480.0, 240.0, 72, 90, 1 }, { 480.0, 240.0, 65, 90, 2 }, { 480.0, 240.0, 69, 90, 3 } }) == 65);
+    // Near tie (within 1e-6 ticks of the earliest): still tied, lowest pitch wins
+    CHECK(selectionAnchorPitch({ { 480.0, 240.0, 72, 90, 1 }, { 480.0 + 0.5e-6, 240.0, 60, 90, 2 } }) == 60);
+    // Later than the tie window: not tied
+    CHECK(selectionAnchorPitch({ { 480.0, 240.0, 72, 90, 1 }, { 480.0 + 2e-6, 240.0, 60, 90, 2 } }) == 72);
+
+    // Agrees with captureSelection's anchor on every set used above (the two must never drift apart)
+    std::vector<std::vector<RawNote>> sets = {
+        { { 480.0, 240.0, 50, 90, 1 }, { 240.0, 240.0, 80, 90, 2 } },
+        { { 480.0, 240.0, 72, 90, 1 }, { 480.0, 240.0, 65, 90, 2 }, { 480.0, 240.0, 69, 90, 3 } },
+        { { 480.0, 240.0, 72, 90, 1 }, { 480.0 + 0.5e-6, 240.0, 60, 90, 2 } },
+        { { 480.0, 240.0, 72, 90, 1 }, { 480.0 + 2e-6, 240.0, 60, 90, 2 } },
+        { { 0.0, 120.0, 60, 90, 5 }, { 0.0, 120.0, 60, 90, 4 }, { 0.0, 120.0, 64, 90, 6 } },
+    };
+    for (const auto& set : sets) {
+        TemplateState t;
+        GroupSnapshot snap;
+        CHECK(captureSelection(t, snap, set, true));
+        CHECK(t.anchorPitch == selectionAnchorPitch(set));
+    }
+}
+
+// Anchor pitch follows the notes last touched: pitch-only edits and click-inserts.
+void testAnchorPitchFollowsLastTouched()
+{
+    // Group {C, E, G} selected, anchor = C (id 1)
+    std::vector<RawNote> chord = {
+        { 480.0, 240.0, 60, 90, 1 },
+        { 480.0, 240.0, 64, 90, 2 },
+        { 480.0, 240.0, 67, 90, 3 },
+    };
+    TemplateState tpl;
+    GroupSnapshot snap;
+    CHECK(captureSelection(tpl, snap, chord, true));
+    CHECK(tpl.anchorPitch == 60 && tpl.anchorId == 1);
+
+    // Transpose the whole group up a fifth: same ids, same count -> the lock pitch follows
+    std::vector<RawNote> up = chord;
+    for (auto& n : up) n.pitch += 7;
+    CHECK(refreshAnchorPitch(tpl, up));
+    CHECK(tpl.anchorPitch == 67);
+    CHECK(lockedAnchorPitch(tpl, true) == 67);
+    CHECK(!refreshAnchorPitch(tpl, up));                       // nothing new: no change reported
+    CHECK(tpl.isGroup() && tpl.items.size() == 3 && tpl.items[1].dp == 4); // shape untouched (pitch-only refresh)
+
+    // Moved down an octave
+    std::vector<RawNote> down = chord;
+    for (auto& n : down) n.pitch -= 12;
+    CHECK(refreshAnchorPitch(tpl, down) && tpl.anchorPitch == 48);
+
+    // Not the template's notes: other ids, other count, empty, or no template -> untouched
+    std::vector<RawNote> other = { { 480.0, 240.0, 90, 90, 11 }, { 480.0, 240.0, 94, 90, 12 }, { 480.0, 240.0, 97, 90, 13 } };
+    CHECK(!refreshAnchorPitch(tpl, other) && tpl.anchorPitch == 48);
+    std::vector<RawNote> fewer = { chord[0], chord[1] };
+    CHECK(!refreshAnchorPitch(tpl, fewer) && tpl.anchorPitch == 48);
+    std::vector<RawNote> more = chord;
+    more.push_back({ 480.0, 240.0, 30, 90, 4 });
+    CHECK(!refreshAnchorPitch(tpl, more) && tpl.anchorPitch == 48);
+    CHECK(!refreshAnchorPitch(tpl, {}) && tpl.anchorPitch == 48);
+    TemplateState none;
+    CHECK(!refreshAnchorPitch(none, chord) && none.anchorPitch == kNoAnchorPitch);
+
+    // The stamp rule picks the anchor: a note moved to start earlier than the old anchor becomes it
+    std::vector<RawNote> reorder = chord;
+    reorder[2].startTicks = 240.0;      // G starts first now
+    reorder[2].pitch = 70;
+    CHECK(refreshAnchorPitch(tpl, reorder) && tpl.anchorPitch == 70);
+
+    // Single note template: its own pitch edit refreshes
+    TemplateState one;
+    CHECK(captureSingleNote(one, 480.0, 100, 64, 9));
+    CHECK(one.anchorPitch == 64 && one.anchorId == 9);
+    CHECK(refreshAnchorPitch(one, { { 0.0, 480.0, 71, 100, 9 } }) && one.anchorPitch == 71);
+    CHECK(!refreshAnchorPitch(one, { { 0.0, 480.0, 40, 100, 8 } }) && one.anchorPitch == 71); // another note: not an edit of it
+
+    // Click-insert (single or stamped group, Shift or not): the inserted anchor's final pitch is the lock pitch
+    CHECK(setAnchorNote(tpl, 55, 77, 3));
+    CHECK(tpl.anchorPitch == 55 && tpl.anchorId == 77);
+    CHECK(tpl.isGroup() && tpl.items.size() == 3);             // template shape stays
+    CHECK(lockedAnchorPitch(tpl, true) == 55);
+    CHECK(setAnchorNote(tpl, 300, 77, 3) && tpl.anchorPitch == 127); // clamped
+    CHECK(!setAnchorNote(none, 55, 77, 3) && none.anchorPitch == kNoAnchorPitch); // no template: nothing to set
+    // A transposed stamped group (the stamp's own notes {77, ...}) then follows again
+    std::vector<RawNote> stamped = {
+        { 960.0, 240.0, 55, 90, 77 }, { 960.0, 240.0, 59, 90, 78 }, { 960.0, 240.0, 62, 90, 79 },
+    };
+    for (auto& n : stamped) n.pitch += 2;
+    CHECK(setAnchorNote(tpl, 55, 77, 3) && refreshAnchorPitch(tpl, stamped) && tpl.anchorPitch == 57);
+
+    // A stamp that dropped out-of-range extras: 2 of the template's 3 notes stayed in the part and are selected.
+    // The set is the stamped notes (anchorSetSize 2), not the template, so transposing them moves the lock.
+    TemplateState dropped;
+    CHECK(captureSelection(dropped, snap, chord, true) && dropped.items.size() == 3);
+    CHECK(setAnchorNote(dropped, 120, 91, 2));
+    CHECK(dropped.anchorSetSize == 2 && dropped.items.size() == 3);
+    std::vector<RawNote> stampedTwo = { { 960.0, 240.0, 120, 90, 91 }, { 960.0, 240.0, 124, 90, 92 } };
+    CHECK(!refreshAnchorPitch(dropped, { stampedTwo[0] }));               // one of them only: not the set
+    CHECK(!refreshAnchorPitch(dropped, chord));                            // the template's 3 notes: not the set
+    for (auto& n : stampedTwo) n.pitch -= 5;
+    CHECK(refreshAnchorPitch(dropped, stampedTwo) && dropped.anchorPitch == 115);
+
+    // Chord tool insert: the anchor is the chord's earliest note, lowest pitch on a tie, and the set is the chord
+    TemplateState withTpl;
+    CHECK(captureSingleNote(withTpl, 480.0, 100, 40, 5));
+    std::vector<RawNote> chordInserted = {
+        { 960.0, 240.0, 67, 90, 21 }, { 960.0, 240.0, 60, 90, 22 }, { 960.0, 240.0, 64, 90, 23 },
+    };
+    CHECK(setAnchorFromSelection(withTpl, chordInserted));
+    CHECK(withTpl.anchorPitch == 60 && withTpl.anchorId == 22 && withTpl.anchorSetSize == 3);
+    CHECK(withTpl.kind == TemplateKind::Single && withTpl.anchorLengthTicks == 480.0); // the Chord tool never replaces the template
+    std::vector<RawNote> chordUp = chordInserted;
+    for (auto& n : chordUp) n.pitch += 3;
+    CHECK(refreshAnchorPitch(withTpl, chordUp) && withTpl.anchorPitch == 63);
+    CHECK(!setAnchorFromSelection(withTpl, {}) && withTpl.anchorPitch == 63);
+    CHECK(!setAnchorFromSelection(none, chordInserted) && none.anchorPitch == kNoAnchorPitch);
+
+    // Fewer notes than the chord: not the set
+    CHECK(!refreshAnchorPitch(withTpl, { chordUp[0], chordUp[1] }));
+}
+
+// Which clicks insert (ghost + pitch lock) and the modifier mask the pinned gesture shows to the stock onMove.
+void testInsertToolAndLockedGestureMods()
+{
+    // Draw tool: always; Object Selection tool: only with Alt held (raw Alt bit, no Tool Modifiers entry); anything else: never
+    CHECK(toolInsertsOnClick(true, false, false));
+    CHECK(toolInsertsOnClick(true, false, true));
+    CHECK(!toolInsertsOnClick(false, true, false));
+    CHECK(toolInsertsOnClick(false, true, true));
+    CHECK(!toolInsertsOnClick(false, false, true));
+    CHECK(!toolInsertsOnClick(false, false, false));
+
+    // Ghost for other Length Quantize values: `ghost` is the master switch; only Cuantify needs no extra setting
+    CHECK(ghostAllowedForSnap(true, true, true));
+    CHECK(ghostAllowedForSnap(true, false, true));         // Cuantify: as before
+    CHECK(ghostAllowedForSnap(true, true, false));         // other value, option on: stock ghost
+    CHECK(!ghostAllowedForSnap(true, false, false));       // other value, option off: none
+    CHECK(!ghostAllowedForSnap(false, true, true));        // master off: none anywhere
+    CHECK(!ghostAllowedForSnap(false, true, false));
+
+    // Double-click insert setting: only Select tool without Alt is a double-click insert; it is the only one switched off
+    // (classified by the gesture state's Alt counter: 1 = Select tool with Alt at mouse-down, 0 = anything else)
+    CHECK(insertGestureFollowsCuantify(true, true, 0));    // setting on: everything follows (today's behaviour)
+    CHECK(insertGestureFollowsCuantify(true, false, 0));
+    CHECK(!insertGestureFollowsCuantify(false, true, 0));  // off: Select tool, no Alt at mouse-down -> stock
+    CHECK(insertGestureFollowsCuantify(false, true, 1));   // Select + Alt keeps following
+    CHECK(insertGestureFollowsCuantify(false, false, 0));  // Draw tool / other tools keep following
+    CHECK(insertGestureFollowsCuantify(false, false, 1));
+
+    // Pinned gesture: Alt off, every other bit as it is (Shift is no longer forced)
+    CHECK(kModShift == 1 && kModAlt == 2);
+    CHECK(pitchLockedGestureMods(0) == 0);                 // stock drag length
+    CHECK(pitchLockedGestureMods(1) == 1);                 // a Shift the user holds keeps its stock meaning
+    CHECK(pitchLockedGestureMods(2) == 0);                 // Alt held: no pitch drag
+    CHECK(pitchLockedGestureMods(3) == 1);
+    CHECK(pitchLockedGestureMods(4) == 4);                 // Ctrl kept
+    CHECK(pitchLockedGestureMods(7) == 5);
+    CHECK(pitchLockedGestureMods(8) == 8);                 // Win kept
+}
+
+} // namespace
+
+int main()
+{
+    testSettingsParsing();
+    testTemplateCaptureRules();
+    testNearTiedStartsStrictWeakOrdering();
+    testSequentialBatchLeftEdgeResizeAndMove();
+    testSelectionSuppressorPersistence();
+    testSelectionIdCache();
+    testOversizedSelectionLeavesTemplateUnchanged();
+    testGroupStampAndPitchDrop();
+    testDeltaResizeAndRelativeDrags();
+    testLengthSnapLabels();
+    testDragThresholdLatch();
+    testVelocitySourceSetting();
+    testVelocityArbiterLatestWins();
+    testGroupStampVelocityChoice();
+    testSelectionVelocityRule();
+    testGhostPlan();
+    testGhostGeometry();
+    testTemplateAnchorPitch();
+    testSelectionAnchorPitch();
+    testAnchorPitchFollowsLastTouched();
+    testInsertToolAndLockedGestureMods();
+
+    std::printf("cuantify-selftest: %d passed, %d failed\n", g_passed, g_failed);
+    return g_failed == 0 ? 0 : 1;
+}
