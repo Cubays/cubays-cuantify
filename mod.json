@@ -1,7 +1,9 @@
 {
   "id": "cuantify",
   "name": "Cuantify",
-  "version": "0.4.0",
+  "version": "1.0.0",
+  "repo": "Cubays/cubays-cuantify",
+  "minCubays": "1.0.0",
   "author": "Cubays",
   "description": {
     "en": "Adds a Cuantify option to Length Quantize so new MIDI notes copy the length, velocity, or multi-note group of the last touched note(s).",

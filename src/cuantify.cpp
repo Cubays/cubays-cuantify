@@ -45,7 +45,7 @@
  * - Chord audition: when a click stamps a group, every stamped note that starts with the anchor sounds with it
  *   through Cubase's own PMidiViewer::audition (the held-list path of Ctrl+click on a note), so the stock
  *   gesture end stops them all. Follows Acoustic Feedback; Alt pitch drag / vertical velocity drag retrigger them.
- * - Pitch lock: the Cubase Key Command "Cuantify - Toggle pitch lock" (category Cubays, no default key; He binds one in
+ * - Pitch lock: the Cubase Key Command "Cuantify - Toggle pitch lock" (category Cubays, no default key; the user binds one in
  *   Key Commands) toggles a lock state; while it is on, every click-insert (Draw tool, the Object Selection tool with Alt, a
  *   double-click) puts the anchor on the pitch of the note last touched (the template anchor), a group keeps its
  *   intervals; the hover ghost sits on that row, and the pitch stays pinned for the whole gesture (nothing else moves
@@ -159,7 +159,6 @@ constexpr size_t kOffSnapValIValueSubobj     = 0x10;  // PLengthSnapValue -> IVa
 constexpr size_t kOffSnapValFlags            = 0x20;  // PLengthSnapValue::flags (bit 0x800 = suppress notify / menu enum)
 constexpr size_t kOffSnapValValue            = 0x40;  // PLengthSnapValue::value (int32_t)
 constexpr size_t kOffSnapValMax              = 0x48;  // PLengthSnapValue::max (int32_t)
-constexpr size_t kOffSnapValSnapObj          = 0x50;  // PLengthSnapValue -> PMidiLengthSnap*
 constexpr size_t kOffLengthSnapIdx           = 0x10;  // PMidiLengthSnap::value (int16_t)
 
 constexpr size_t kOffViewerActiveTool        = 0x50;  // PKeyEditViewer::activeTool (GTool*)
@@ -493,7 +492,7 @@ struct InteractiveEditScopeState {
 
 // Synchronous Undo/Redo scope (lives only while EditStep::undo / EditStep::redo is on the stack).
 // Stores opaque viewer key -> latest selection IDs snapshotted while the viewer was live in hkPostSelChange;
-// raw viewer pointers are NEVER dereferenced after origFn(step) returns (NEW-M1).
+// raw viewer pointers are NEVER dereferenced after origFn(step) returns.
 struct UndoScopeState {
     int                                                        depth = 0;
     std::vector<std::pair<uintptr_t, std::vector<uint64_t>>>   viewerSelections;
@@ -1046,8 +1045,8 @@ bool noteMeasuresChanged(const std::vector<NoteMeasure>& before,
     return false;
 }
 
-// Collects all selected MMidiNotes from viewer using each note's own MEditContext (L4, H4).
-// Sets outExceededCap = true (and returns false) if the selection exceeds kMaxGroupTemplateNotes (M5).
+// Collects all selected MMidiNotes from viewer using each note's own MEditContext.
+// Sets outExceededCap = true (and returns false) if the selection exceeds kMaxGroupTemplateNotes.
 bool collectViewerSelectedNotes(void* viewer,
                                 std::vector<RawNote>& outNotes,
                                 std::vector<uint64_t>& outIds,
@@ -1278,14 +1277,14 @@ void __fastcall selOnChange(SelectionListener*, const void* ev)
     g_loggedOversized = false;
 
     // Persistent multi-set filter: keeps suppression armed across repeated ChangeEvents
-    // emitted by PKeyEditViewer + paired Velocity Lane / CC lanes / List Editor (H2),
-    // Chord tool inserts (M1), and multi-viewer Undo/Redo restores (H3, NEW-M1).
+    // emitted by PKeyEditViewer + paired Velocity Lane / CC lanes / List Editor,
+    // Chord tool inserts, and multi-viewer Undo/Redo restores.
     if (g_selSuppressor.matchesAndMaintain(noteIds)) {
         applyAnchorPitchRefresh(notes); // a stamped group moved / transposed in place
         return;
     }
 
-    // Same-membership refresh filter (NEW-M2): MTimeView::postSelChange and List Editor sync
+    // Same-membership refresh filter: MTimeView::postSelChange and List Editor sync
     // re-emit ChangeEvent without membership changes (e.g., after MIDI Functions or matrix refresh).
     // Interactive length/velocity edits update g_template explicitly via finishInteractiveEdit.
     if (g_lastCapturedIds.matches(noteIds)) {
@@ -1321,7 +1320,7 @@ SelectionListener g_selListener{ g_selVt };
 // ---------------------------------------------------------------------------
 // v2 hover ghost: what a Draw click would insert, drawn translucent inside Cubase's own note painting
 // ---------------------------------------------------------------------------
-constexpr uint16_t kGhostFillAlpha16   = 0x6B00; // ~42 %: the opacity of the approved demo's ghost
+constexpr uint16_t kGhostFillAlpha16   = 0x6B00; // ~42 %: the default opacity of the ghost
 constexpr uint16_t kGhostBorderAlpha16 = 0x6B00;
 constexpr int32_t  kGhostInvalidatePad = 2;      // px around the ghost that are repainted when it moves
 constexpr int32_t  kGhostDirtyPad      = 4;      // MEventViewer::drawEvents widens the dirty rect by event margins
@@ -2031,7 +2030,7 @@ void __fastcall hkSetInt(void* self, int32_t value)
     }
 }
 
-// 3. PLengthSnapValue::fromString (0x227C3F0, IValue* at PLengthSnapValue + 0x10) — L1
+// 3. PLengthSnapValue::fromString (0x227C3F0, IValue* at PLengthSnapValue + 0x10)
 // "Set Insert Length ..." key commands while Cuantify is selected behave as if Quantize Link (0) was selected.
 void __fastcall hkFromString(void* ifaceSelf, const void* strArg)
 {
@@ -2061,7 +2060,7 @@ void __fastcall hkFromString(void* ifaceSelf, const void* strArg)
     }
 }
 
-// 4. PMidiViewer::getInsertLength (0x21DB1C0, vslot 270, 4 args) — H5 & L2
+// 4. PMidiViewer::getInsertLength (0x21DB1C0, vslot 270, 4 args)
 double __fastcall hkGetInsertLength(void* viewer, double partStart, double draggedLen, int32_t pitch)
 {
     if (!g_active.load(std::memory_order_acquire) || !viewer) {
@@ -2097,7 +2096,7 @@ double __fastcall hkGetInsertLength(void* viewer, double partStart, double dragg
     return (std::isfinite(stock) && stock > 0.0) ? stock : minFallback;
 }
 
-// 5. PMidiLengthSnap::resolve (0x2281730) — lock-free safety guard for all non-viewer consumers (H5)
+// 5. PMidiLengthSnap::resolve (0x2281730) — lock-free safety guard for all non-viewer consumers
 double __fastcall hkResolve(void* snap, double start, void* tempoMap, double draggedLen, void** ioQuant)
 {
     if (g_active.load(std::memory_order_acquire) && snap) {
@@ -2164,7 +2163,7 @@ uint8_t __fastcall hkAdapterRun(void* adapter)
     if (committed && isKeyEditor && state) {
         if (g_scope.groupStamped) {
             // Re-arm persistent set-equality filter for surviving in-part stamped notes across
-            // deferred MSelection::ChangeEvents from PKeyEditViewer + paired controller views (H2, NEW-L1).
+            // deferred MSelection::ChangeEvents from PKeyEditViewer + paired controller views.
             std::vector<uint64_t> stampedIds;
             stampedIds.reserve(1 + g_scope.extraNotes.size());
             if (g_scope.anchorNote) {
@@ -2200,7 +2199,7 @@ uint8_t __fastcall hkAdapterRun(void* adapter)
     return committed;
 }
 
-// Helpers to drop and restore out-of-range extra notes cleanly during Alt-pitch drag (NEW-L1).
+// Helpers to drop and restore out-of-range extra notes cleanly during Alt-pitch drag.
 void eraseStateInsertedNote(void* state, void* note)
 {
     if (!state || !note) return;
@@ -2564,7 +2563,7 @@ void __fastcall hkOnMove(void* state, const int32_t* ptXY, uint32_t mods)
 
     // Cubase's stock onMove loops state->insertedNotes (+0xB8..+0xC0) and sets every note's
     // pitch/velocity to the anchor's absolute value. Restore relative intervals & velocities,
-    // and cleanly drop/restore notes whose target pitch leaves/re-enters 0..127 (NEW-L1).
+    // and cleanly drop/restore notes whose target pitch leaves/re-enters 0..127.
     if (anchorPitchAfter != anchorPitchBefore || anchorVelAfter != anchorVelBefore) {
         void* ctx           = *reinterpret_cast<void* const*>(static_cast<const char*>(state) + kOffStateEditCtx);
         void* part          = ctx ? vcall<void*>(ctx, kVslotCtxGetPart) : nullptr;
@@ -2614,7 +2613,7 @@ void __fastcall hkOnMove(void* state, const int32_t* ptXY, uint32_t mods)
     }
 }
 
-// 11. PKeyEditViewer::onPaintMove (0x23F57D0) — Paint tool (anchor length + velocity only; M2 guarded)
+// 11. PKeyEditViewer::onPaintMove (0x23F57D0) — Paint tool (anchor length + velocity only; guarded)
 uint8_t __fastcall hkPaintMove(void* viewer, void* tool, const int32_t* ptXY)
 {
     if (!g_active.load(std::memory_order_acquire) || !viewer) {
@@ -2652,7 +2651,7 @@ int32_t __fastcall hkDoCurve(void* viewer, void* action)
     return g_origDoCurve(viewer, action);
 }
 
-// 13. PChordToolManipulator::run (0x199BBD0) — Chord tool uses template, never replaces it (M1)
+// 13. PChordToolManipulator::run (0x199BBD0) — Chord tool uses template, never replaces it
 uint8_t __fastcall hkChordRun(void* manip)
 {
     if (!g_active.load(std::memory_order_acquire) || !manip) {
@@ -2688,7 +2687,7 @@ uint8_t __fastcall hkChordRun(void* manip)
         committed = g_origChordRun(manip);
     }
 
-    // M1: PChordToolManipulator::run selects the newly inserted chord notes and queues a
+    // PChordToolManipulator::run selects the newly inserted chord notes and queues a
     // deferred MSelection::ChangeEvent. Arm persistent suppression so the Chord tool's own
     // inserted chord never overwrites g_template.
     if (committed) {
@@ -2745,7 +2744,7 @@ uint8_t __fastcall hkWriteArchive(void* setup, void* archive)
     return g_origWriteArch(setup, archive);
 }
 
-// 18-21. Persistence readers: re-apply Cuantify after project switch, prefs load, binary read, or legacy read (M4).
+// 18-21. Persistence readers: re-apply Cuantify after project switch, prefs load, binary read, or legacy read.
 void reapplySelectedAfterRead(const char* source)
 {
     if (!g_settings.selected) return;
@@ -2797,7 +2796,7 @@ uint8_t __fastcall hkReadEditSettings(void* self, void* archive)
     return r;
 }
 
-// 22-24. Undo / Redo scoping (H3, NEW-M1, NEW-L3): block template mutation and deferred Undo/Redo selection changes.
+// 22-24. Undo / Redo scoping: block template mutation and deferred Undo/Redo selection changes.
 uint8_t runUndoOrRedoStep(EditStepFn origFn, void* step)
 {
     if (!g_active.load(std::memory_order_acquire) || !onUiThread()) {
@@ -2806,7 +2805,7 @@ uint8_t runUndoOrRedoStep(EditStepFn origFn, void* step)
     bool outermost = (g_undoScope.depth == 0);
     if (outermost) {
         g_undoScope.viewerSelections.clear();
-        // Clear any prior armed IDs before undo/redo can free & reuse note addresses (NEW-L3).
+        // Clear any prior armed IDs before undo/redo can free & reuse note addresses.
         g_selSuppressor.clear();
     }
     ++g_undoScope.depth;
@@ -2816,7 +2815,7 @@ uint8_t runUndoOrRedoStep(EditStepFn origFn, void* step)
     --g_undoScope.depth;
     if (outermost) {
         // Arm suppression for EVERY dirtied viewer using the IDs snapshotted while live inside
-        // hkPostSelChange — never dereference any viewer pointer after origFn(step) returns (NEW-M1).
+        // hkPostSelChange — never dereference any viewer pointer after origFn(step) returns.
         for (const auto& entry : g_undoScope.viewerSelections) {
             if (!entry.second.empty()) {
                 g_selSuppressor.armAdditional(entry.second);
@@ -2836,7 +2835,7 @@ uint8_t __fastcall hkPostSelChange(void* view, void* sel)
     if (g_active.load(std::memory_order_acquire) && onUiThread() && g_undoScope.depth > 0 && view) {
         void* viewer = resolveNonDrumMidiViewer(view);
         if (viewer) {
-            // Snapshot IDs right now while view/viewer/sel are guaranteed live (NEW-M1).
+            // Snapshot IDs right now while view/viewer/sel are guaranteed live.
             std::vector<uint64_t> ids = (view == viewer && sel)
                 ? collectSelectionNoteIds(sel)
                 : collectSelectedNoteIds(viewer);
@@ -2857,7 +2856,7 @@ uint8_t __fastcall hkPostSelChange(void* view, void* sel)
     return r;
 }
 
-// 25-36. Strictly scoped interactive Key / In-Place / List Editor resize & velocity tracking (H3, H4, M3).
+// 25-36. Strictly scoped interactive Key / In-Place / List Editor resize & velocity tracking.
 
 // 25. GSizeManipulator::endManipulation (0x36844F0) — Key/In-Place/List edge-drag resize commit
 uint8_t __fastcall hkSizeEndManip(void* manip)
@@ -2879,7 +2878,7 @@ uint8_t __fastcall hkSizeEndManip(void* manip)
     return ok;
 }
 
-// 26. PDirectSizeEventManipulator::onDirectManipulation (0x2F22350) — direct-mode edge-drag resize (NEW-M3)
+// 26. PDirectSizeEventManipulator::onDirectManipulation (0x2F22350) — direct-mode edge-drag resize
 uint8_t __fastcall hkDirectSizeManip(void* manip, const int32_t* ptXY)
 {
     if (!g_active.load(std::memory_order_acquire) || !onUiThread() || g_undoScope.depth > 0 || !manip) {
@@ -2915,7 +2914,7 @@ uint8_t __fastcall hkDirectSizeManip(void* manip, const int32_t* ptXY)
         return ok;
     }
 
-    // Mouse-up commit / cancel: only capture if the gesture actually modified note length/start (NEW-M3).
+    // Mouse-up commit / cancel: only capture if the gesture actually modified note length/start.
     void*   macroCmd   = *reinterpret_cast<void* const*>(static_cast<const char*>(manip) + kOffDirectSizeMacroCmd);
     uint8_t cancelled  = *reinterpret_cast<const uint8_t*>(static_cast<const char*>(manip) + kOffDirectSizeCancelled);
     bool    committing = (macroCmd != nullptr && cancelled == 0);
@@ -2958,7 +2957,7 @@ uint8_t __fastcall hkTrimApply(void* trimTool)
     return ok;
 }
 
-// 28. PVelocityManipulator::run (0x21E1CA0) — Ctrl+Shift vertical velocity drag on notes (NEW-M3)
+// 28. PVelocityManipulator::run (0x21E1CA0) — Ctrl+Shift vertical velocity drag on notes
 uint8_t __fastcall hkVelManipRun(void* manip)
 {
     if (!g_active.load(std::memory_order_acquire) || !onUiThread() || g_undoScope.depth > 0 || !manip) {
@@ -3039,7 +3038,7 @@ uint8_t __fastcall hkCtrlPaintMove(void* ctrlView, void* tool, const int32_t* pt
     return ok;
 }
 
-// 30. VelocityLane::setNoteVelocity (0x217F1C0) — passive recorder active only inside hkCtrlPaintMove (NEW-L2)
+// 30. VelocityLane::setNoteVelocity (0x217F1C0) — passive recorder active only inside hkCtrlPaintMove
 void __fastcall hkVelLaneSetNote(void* note, void* ctx, void* editData, double hrVel)
 {
     bool track = g_active.load(std::memory_order_acquire) && onUiThread() &&
@@ -3157,7 +3156,7 @@ void __fastcall hkInfoCtrlUpdate(void* ctrl, void* sender, int32_t msg)
     }
 }
 
-// 34. PListMatrixDef::update (0x1BA5100, slot 17 of Steinberg::PListMatrixDef) — List Editor cell edits (NEW-L4)
+// 34. PListMatrixDef::update (0x1BA5100, slot 17 of Steinberg::PListMatrixDef) — List Editor cell edits
 void __fastcall hkListValUpdate(void* self, void* sender, int32_t msg)
 {
     if (!g_active.load(std::memory_order_acquire) || !onUiThread() || g_undoScope.depth > 0 ||
@@ -3200,7 +3199,7 @@ void __fastcall hkListValUpdate(void* self, void* sender, int32_t msg)
     }
 }
 
-// 35. MLengthCommand::doIt (0x271C5D0) — passive recorder active ONLY inside interactive resize scopes (NEW-L2)
+// 35. MLengthCommand::doIt (0x271C5D0) — passive recorder active ONLY inside interactive resize scopes
 uint8_t __fastcall hkLengthCmdDoIt(void* cmd)
 {
     bool track = g_active.load(std::memory_order_acquire) && onUiThread() &&
@@ -3231,7 +3230,7 @@ uint8_t __fastcall hkLengthCmdDoIt(void* cmd)
     return ok;
 }
 
-// 36. MMidiCVerticalCommand::doIt (0x2213FF0) — passive recorder active ONLY inside Velocity Lane Curve scope (NEW-L2)
+// 36. MMidiCVerticalCommand::doIt (0x2213FF0) — passive recorder active ONLY inside Velocity Lane Curve scope
 uint8_t __fastcall hkVertCmdDoIt(void* cmd)
 {
     bool track = g_active.load(std::memory_order_acquire) && onUiThread() &&
@@ -3381,7 +3380,7 @@ void ghostFollowModifier(const int16_t* keyEvent)
     ghostReevaluateAtPointer();
 }
 
-// The "Toggle pitch lock" key command (mod.json `commands`, bound by Him in Cubase's Key Commands). Turning it on needs
+// The "Toggle pitch lock" key command (mod.json `commands`, bound by the user in Cubase's Key Commands). Turning it on needs
 // Cuantify as Length Quantize (the Key Editor under the pointer, if the hover is fresh; without one, the global value) and a template anchor
 // pitch; turning it off always works. Every toggle logs one line.
 void togglePitchLock()
@@ -3694,7 +3693,7 @@ extern "C" CU_EXPORT int CubaysModMain(const CuHost* host)
     g_setClipRect    = reinterpret_cast<DrawRectFn>(host->resolve("GTK::PortDevice::setClip"));
     g_transposeFlagPtr = static_cast<const uint8_t*>(host->resolve("gTransposeDisplayFlag"));
 
-    // 2. Verify RTTI vtables and every vtable slot invoked by this mod (L5).
+    // 2. Verify RTTI vtables and every vtable slot invoked by this mod.
     const void* vtSnapVal    = host->vtable(".?AVPLengthSnapValue@Steinberg@@", 0);
     const void* vtKeyViewer  = host->vtable(".?AVPKeyEditViewer@Steinberg@@", 0);
     const void* vtKeyHolder  = host->vtable(".?AVPKeyEditViewer@Steinberg@@", static_cast<uint32_t>(kOffViewerEditCtxHolder));

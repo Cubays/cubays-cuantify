@@ -131,10 +131,10 @@ void testTemplateCaptureRules()
     CHECK(tpl.items[1].dp == 7 && tpl.items[1].dtTicks == 480.0);
 }
 
-// H1 regression: strict weak ordering under near-tied floating-point timestamps and long chains.
+// Regression: strict weak ordering under near-tied floating-point timestamps and long chains.
 void testNearTiedStartsStrictWeakOrdering()
 {
-    // The exact cycle-inducing triple from review H1 in all 6 permutations.
+    // The exact cycle-inducing triple in all 6 permutations.
     std::vector<RawNote> base = {
         { 0.0,    480.0, 70, 100, 1 },
         { 0.8e-6, 480.0, 65, 90,  2 },
@@ -181,7 +181,7 @@ void testNearTiedStartsStrictWeakOrdering()
     CHECK_NEAR(chainTpl.items[0].dtTicks, 0.0, 1e-9);
 }
 
-// M3 regression: sequential per-note left-edge resize of a chord + moved/transposed group updates.
+// Regression: sequential per-note left-edge resize of a chord + moved/transposed group updates.
 void testSequentialBatchLeftEdgeResizeAndMove()
 {
     TemplateState tpl;
@@ -215,7 +215,7 @@ void testSequentialBatchLeftEdgeResizeAndMove()
     CHECK(tpl.items[0].dtTicks == 0.0 && tpl.items[1].dtTicks == 0.0 && tpl.items[2].dtTicks == 0.0);
 }
 
-// H2 regression: multi-view SelectionSuppressor persists across synced ChangeEvents.
+// Regression: multi-view SelectionSuppressor persists across synced ChangeEvents.
 void testSelectionSuppressorPersistence()
 {
     SelectionSuppressor sup;
@@ -247,7 +247,7 @@ void testSelectionSuppressorPersistence()
     sup.arm({});
     CHECK(!sup.isActive());
 
-    // NEW-M1 regression: multi-viewer Undo/Redo arms multiple distinct ID sets simultaneously.
+    // Regression: multi-viewer Undo/Redo arms multiple distinct ID sets simultaneously.
     sup.clear();
     sup.armAdditional({ 100, 101 });         // Key Editor post-undo selection
     sup.armAdditional({ 200, 201, 202 });    // List Editor / 2nd Key Editor post-undo selection
@@ -270,7 +270,7 @@ void testSelectionSuppressorPersistence()
     CHECK(sup.setCount() == 0);
 }
 
-// NEW-M2 regression: same-membership refresh ChangeEvents do not recapture.
+// Regression: same-membership refresh ChangeEvents do not recapture.
 void testSelectionIdCache()
 {
     SelectionIdCache cache;
@@ -294,7 +294,7 @@ void testSelectionIdCache()
     CHECK(!cache.matches({ 10, 20, 30 }));
 }
 
-// M5 regression: selection exceeding kMaxGroupTemplateNotes leaves existing template unchanged.
+// Regression: selection exceeding kMaxGroupTemplateNotes leaves existing template unchanged.
 void testOversizedSelectionLeavesTemplateUnchanged()
 {
     TemplateState tpl;
@@ -375,7 +375,7 @@ void testDeltaResizeAndRelativeDrags()
     // Drag back out to delta = 0 -> short note returns to exact 120 ticks (no floor drift)
     CHECK_NEAR(applyGroupLengthDelta(120.0, computeGroupResizeDelta(480.0, 480.0)), 120.0, 1e-6);
 
-    // Alt-pitch preservation & NEW-L1 out-of-range drop check (matches buildGroupStamp)
+    // Alt-pitch preservation & out-of-range drop check (matches buildGroupStamp)
     int32_t rp = -1;
     CHECK(resolveRelativePitch(64, 4, rp) && rp == 68);
     CHECK(resolveRelativePitch(120, 7, rp) && rp == 127);

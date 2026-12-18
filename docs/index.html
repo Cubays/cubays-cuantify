@@ -1,0 +1,550 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cuantify - draw MIDI notes that copy the last one</title>
+<meta name="description" content="Cuantify adds one Length Quantize value to Cubase. Click with the Draw tool and the new MIDI note copies the length and velocity of the note you last touched, or stamps a whole group.">
+<meta property="og:title" content="Cuantify - draw MIDI notes that copy the last one">
+<meta property="og:description" content="One Length Quantize value for Cubase: new MIDI notes copy the length, velocity or whole group of the last note(s) you touched.">
+<meta property="og:image" content="https://cubays.github.io/cubays-cuantify/media/copy-poster.webp">
+<meta property="og:url" content="https://cubays.github.io/cubays-cuantify/">
+<style>
+:root{
+  --bg:#111316; --panel:#181b1f; --panel2:#1f2328; --line:#2c3238; --text:#e8eaed; --muted:#9aa3ad;
+  --accent:#f0a63a; --accent-ink:#1a1306; --good:#7cc7a0;
+  --maxw:1080px; --r:10px;
+  --font:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue","Noto Sans","PingFang SC","Microsoft YaHei",sans-serif;
+  --mono:ui-monospace,SFMono-Regular,Consolas,"Liberation Mono",monospace;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.55 var(--font)}
+a{color:var(--accent);text-underline-offset:3px}
+a:hover{text-decoration-thickness:2px}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.wrap{max-width:var(--maxw);margin:0 auto;padding:0 20px}
+
+/* top bar */
+.top{position:sticky;top:0;z-index:20;background:rgba(17,19,22,.92);backdrop-filter:blur(6px);border-bottom:1px solid var(--line)}
+.top .wrap{display:flex;align-items:center;gap:14px;height:52px}
+.brand{font-weight:700;letter-spacing:.01em;color:var(--text);text-decoration:none}
+.ver{font:12px var(--mono);color:var(--muted);border:1px solid var(--line);border-radius:99px;padding:2px 8px}
+.spacer{flex:1}
+.toplink{font-size:14px;color:var(--muted);text-decoration:none}
+.toplink:hover{color:var(--text)}
+
+/* hero */
+.hero{padding:44px 0 36px}
+.hero .wrap{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:36px;align-items:center}
+h1{font-size:clamp(30px,4.6vw,46px);line-height:1.12;margin:0 0 14px;letter-spacing:-.01em}
+h1,h2{text-wrap:balance}
+.lead{font-size:18px;color:#cfd4da;margin:0 0 22px}
+.cta{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.btn{display:inline-block;background:var(--accent);color:var(--accent-ink);font-weight:650;text-decoration:none;padding:11px 18px;border-radius:8px;border:0}
+.btn:hover{filter:brightness(1.08)}
+.btn.ghost{background:transparent;color:var(--text);border:1px solid var(--line)}
+.btn.ghost:hover{border-color:var(--muted)}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:18px 0 0}
+.chip{font:12.5px var(--mono);color:var(--muted);border:1px solid var(--line);border-radius:6px;padding:3px 8px;white-space:nowrap}
+.chip.key{color:var(--text);background:var(--panel2)}
+
+/* demo player */
+.demo{margin:0;background:var(--panel);border:1px solid var(--line);border-radius:var(--r);overflow:hidden}
+.frame{position:relative;background:#0c0d0f;aspect-ratio:900/514}
+.frame video{display:block;width:100%;height:100%;object-fit:contain}
+.bigplay{position:absolute;inset:0;margin:auto;width:64px;height:64px;border-radius:50%;border:0;background:rgba(240,166,58,.94);color:var(--accent-ink);cursor:pointer;display:none;place-items:center}
+.demo.paused .bigplay{display:grid}
+.bigplay svg{width:26px;height:26px;margin-left:3px}
+.bar{display:flex;align-items:center;gap:10px;padding:8px 12px;border-top:1px solid var(--line)}
+.pp{width:32px;height:32px;border-radius:6px;border:1px solid var(--line);background:var(--panel2);color:var(--text);cursor:pointer;display:grid;place-items:center;flex:none}
+.pp svg{width:14px;height:14px}
+.pp .i-pause{display:none}
+.demo:not(.paused) .pp .i-play{display:none}
+.demo:not(.paused) .pp .i-pause{display:block}
+.scrub{flex:1;min-width:0;accent-color:var(--accent);height:24px;margin:0}
+.time{font:12px var(--mono);color:var(--muted);min-width:70px;text-align:right}
+.cues{list-style:none;margin:0;padding:6px 10px 12px;display:grid;gap:2px}
+.cues button{width:100%;display:flex;gap:10px;align-items:baseline;text-align:left;background:transparent;border:0;border-left:3px solid transparent;color:var(--muted);padding:5px 8px;font:14px/1.4 var(--font);cursor:pointer;border-radius:0 6px 6px 0}
+.cues button b{font:600 12px var(--mono);color:var(--muted);min-width:1.4em}
+.cues button:hover{color:var(--text)}
+.cues button.on{color:var(--text);background:var(--panel2);border-left-color:var(--accent)}
+.cues button.on b{color:var(--accent)}
+.cap{font-size:13.5px;color:var(--muted);margin:8px 2px 0}
+
+/* sections */
+section{padding:58px 0;border-top:1px solid var(--line)}
+.kicker{font:600 12px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--accent);margin:0 0 8px}
+h2{font-size:clamp(24px,3.2vw,32px);line-height:1.18;margin:0 0 12px;letter-spacing:-.005em}
+h3{font-size:18px;margin:0 0 8px}
+p{margin:0 0 12px}
+.sub{color:var(--muted);max-width:60ch}
+.split{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:36px;align-items:start}
+.split.flip{grid-template-columns:minmax(0,1.3fr) minmax(0,1fr)}
+.split.flip .text{order:2}
+.text p{max-width:56ch}
+
+/* steps */
+.steps{list-style:none;margin:18px 0 0;padding:0;display:grid;gap:14px;counter-reset:s}
+.steps li{display:grid;grid-template-columns:34px 1fr;gap:12px;counter-increment:s}
+.steps li::before{content:counter(s);width:30px;height:30px;border-radius:50%;border:1px solid var(--accent);color:var(--accent);display:grid;place-items:center;font:600 14px var(--mono)}
+.steps strong{display:block}
+.steps span{color:var(--muted);font-size:15px}
+kbd,.path{font:13px var(--mono);background:var(--panel2);border:1px solid var(--line);border-radius:5px;padding:1px 6px;white-space:nowrap}
+.menu-card{margin:0;background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:12px;justify-self:start}
+.menu-card img{display:block;width:100%;max-width:380px;height:auto;border-radius:6px}
+
+/* gesture tabs */
+.tabs{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 16px}
+.tabs button{background:var(--panel);border:1px solid var(--line);color:var(--muted);border-radius:8px;padding:8px 14px;font:600 14px var(--font);cursor:pointer;text-align:left}
+.tabs button[aria-selected="true"]{background:var(--panel2);color:var(--text);border-color:var(--accent)}
+.gesture-text{min-height:5.6em;margin-bottom:12px}
+.gesture-text p{max-width:62ch}
+
+/* before / after */
+.ba{position:relative;border:1px solid var(--line);border-radius:var(--r);overflow:hidden;background:#0c0d0f;touch-action:pan-y}
+.ba img{display:block;width:100%;height:auto}
+.ba .after{position:absolute;inset:0;clip-path:inset(0 0 0 var(--pos,50%))}
+.ba .tag{position:absolute;top:10px;font:600 12px var(--mono);padding:3px 9px;border-radius:5px;background:rgba(10,11,13,.82);color:var(--text);border:1px solid var(--line)}
+.ba .tag.l{left:10px}.ba .tag.r{right:10px;border-color:var(--accent);color:var(--accent)}
+.ba .handle{position:absolute;top:0;bottom:0;left:var(--pos,50%);width:2px;background:var(--accent);transform:translateX(-1px);pointer-events:none}
+.ba .handle::after{content:"";position:absolute;top:50%;left:50%;width:34px;height:34px;margin:-17px 0 0 -17px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 4px rgba(17,19,22,.7)}
+.ba input[type=range]{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:ew-resize;margin:0}
+.ba:focus-within .handle::after{outline:2px solid #fff}
+.ba-btns{display:flex;gap:8px;margin-top:10px}
+.ba-btns button{flex:1;background:var(--panel);border:1px solid var(--line);color:var(--text);border-radius:8px;padding:9px;font:600 14px var(--font);cursor:pointer}
+.ba-btns button[aria-pressed="true"]{border-color:var(--accent);background:var(--panel2)}
+
+/* also handy */
+.handy{display:grid;grid-template-columns:1fr 1fr;gap:28px}
+.handy .block h3{margin-top:14px}
+.handy .block p{color:#cfd4da}
+
+/* table */
+.tbl{width:100%;border-collapse:collapse;font-size:15px;margin:8px 0 18px}
+.tbl th,.tbl td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+.tbl th{font:600 12px var(--mono);color:var(--muted);text-transform:uppercase;letter-spacing:.05em}
+.tbl td:first-child{white-space:nowrap}
+.tbl .def{font-family:var(--mono);color:var(--muted);white-space:nowrap}
+ul.nots{margin:0 0 6px;padding-left:20px;color:#cfd4da}
+ul.nots li{margin:5px 0}
+
+/* get it */
+.get{text-align:center;padding:64px 0}
+.get .cta{justify-content:center;margin-top:18px}
+.req{color:var(--muted);font-size:14.5px;margin-top:16px}
+
+details{border:1px solid var(--line);border-radius:var(--r);background:var(--panel);padding:2px 16px;margin-top:8px}
+summary{cursor:pointer;padding:12px 0;color:var(--muted);font-weight:600}
+details p{color:var(--muted);font-size:14.5px}
+footer{border-top:1px solid var(--line);padding:26px 0 40px;color:var(--muted);font-size:13.5px}
+footer p{max-width:80ch}
+
+@media (max-width:820px){
+  .hero .wrap,.split,.split.flip,.handy{grid-template-columns:minmax(0,1fr)}
+  .hero .wrap{gap:24px}
+  .split .media,.split.flip .media{order:-1}
+  .split.flip .text{order:0}
+  .menu-card{justify-self:stretch}
+  section{padding:44px 0}
+  .top .wrap{gap:10px}
+  .toplink.hide-s{display:none}
+  .tbl td:first-child{white-space:normal}
+  .chip,kbd,.path{white-space:normal}
+  .tbl{font-size:14px}
+  .tbl th,.tbl td{padding:8px 6px}
+}
+@media (prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto}
+  *{transition:none!important;animation:none!important}
+}
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="#top">Cuantify</a><span class="ver">1.0.0</span>
+    <span class="spacer"></span>
+    <a class="toplink hide-s" href="https://github.com/Cubays/cubays-cuantify#readme">README</a>
+  </div>
+</header>
+
+<main id="top">
+
+<!-- 1. hero -->
+<div class="hero">
+  <div class="wrap">
+    <div>
+      <h1>Draw notes that copy the last one.</h1>
+      <p class="lead">
+        Cuantify adds one value to Cubase's Length Quantize. Click with the Draw tool and the new MIDI note takes the length and velocity of the note you touched last, or stamps the whole group you selected.
+        
+      </p>
+      <div class="cta">
+        <a class="btn" href="#switch-on">How to switch it on</a>
+        <a class="btn ghost" href="#get">Get Cuantify</a>
+      </div>
+      <div class="chips" aria-hidden="false">
+        <span class="chip">Cubase Pro 16.0.5</span><span class="chip">Cubays mod</span><span class="chip">Key, In-Place, List Editor</span>
+      </div>
+    </div>
+    <figure class="demo paused" data-clip="copy" id="hero-demo">
+      <div class="frame">
+        <video muted loop playsinline preload="metadata" poster="media/copy-poster.webp" aria-label="Recording of the Cubase Key Editor: a ghost of a note appears under the pointer, a click inserts a copy of the template note with the same length and velocity."><source src="media/copy.mp4" type="video/mp4"></video>
+        <button class="bigplay" type="button" aria-label="Play"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M7 4.5v15l13-7.5z"/></svg></button>
+      </div>
+    </figure>
+  </div>
+</div>
+
+<!-- 2. switch it on -->
+<section id="switch-on">
+  <div class="wrap split">
+    <div class="text">
+      <p class="kicker">1 · Switch it on</p>
+      <h2>Install, restart, pick it</h2>
+      <p class="sub">Needs Cubase Pro 16.0.5 (build 16.0.5.174), a licensed copy, and Cubays.</p>
+      <ol class="steps">
+        <li><div>
+          <strong>Install the zip</strong>
+          <span>Open <span class="path">Settings &gt; Mods</span> (or the Lower Zone <span class="path">Mods</span> tab), click <span class="path">Install .zip</span> and pick the Cuantify zip.</span>
+        </div></li>
+        <li><div>
+          <strong>Restart Cubase</strong>
+          <span>Enabling, disabling or updating Cuantify takes effect after a restart.</span>
+        </div></li>
+        <li><div>
+          <strong>Choose it in Length Quantize</strong>
+          <span>In a Key Editor, open the Length Quantize box and pick <span class="path">Quantize Link (Cuantify)</span>, the last item. The closed box then reads <span class="path">Cuantify</span>.</span>
+        </div></li>
+      </ol>
+    </div>
+    <figure class="media menu-card">
+      <img src="media/menu-en.webp" width="370" height="340" loading="lazy" alt="The Length Quantize dropdown in Cubase with Quantize Link (Cuantify) as its last entry, after 1/128 Dotted.">
+      <figcaption class="cap">Last entry in the list, after the dotted values.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<!-- 3. gestures -->
+<section id="gestures">
+  <div class="wrap">
+    <p class="kicker">2–4 · The main gestures</p>
+    <h2>Touch a note, then click</h2>
+    <div class="tabs" role="tablist" aria-label="Gestures">
+      <button type="button" role="tab" id="tab-copy" aria-selected="true" data-clip="copy">2 · Copy a note</button>
+      <button type="button" role="tab" id="tab-ghost" aria-selected="false" data-clip="ghost">3 · See it first</button>
+      <button type="button" role="tab" id="tab-group" aria-selected="false" data-clip="group">4 · Stamp a group</button>
+    </div>
+    <div class="split" role="tabpanel" aria-live="polite">
+      <div class="text">
+        <div class="gesture-text" data-for="copy">
+          <h3>Copy a note</h3>
+          <p>Select, resize or set the velocity of one note. Click empty space with the Draw tool: the new note has the same length and velocity.</p>
+          <div class="chips"><span class="chip key">Draw tool</span><span class="chip key">click</span><span class="chip">Alt + Select tool</span><span class="chip">double-click</span></div>
+        </div>
+        <div class="gesture-text" data-for="ghost" hidden>
+          <h3>See it first</h3>
+          <p>A translucent ghost shows what a click would insert, at the snapped start and the pitch under the pointer, in Cubase's own note colour.</p>
+          <div class="chips"><span class="chip key">Draw tool</span><span class="chip key">hover</span><span class="chip">Key Editor · In-Place Editor</span></div>
+        </div>
+        <div class="gesture-text" data-for="group" hidden>
+          <h3>Stamp a group</h3>
+          <p>Select 2 to 256 notes. One click stamps the whole group at its relative times and pitches, as a single undo step. Notes that start with the first one sound together (with Acoustic Feedback on).</p>
+          <div class="chips"><span class="chip key">select 2+ notes</span><span class="chip key">click</span><span class="chip">one undo step</span></div>
+        </div>
+
+    <div id="gesture-cues"></div>
+    <p class="cap" style="margin-top:18px">Recorded in Cubase Pro 16.0.5 with Cuantify 1.0.0. Click a step to jump to it.</p>
+      </div>
+      <div class="media">
+        <figure class="demo paused" data-clip="copy" id="gesture-demo">
+          <div class="frame">
+            <video muted loop playsinline preload="none" poster="media/copy-poster.webp" aria-label="Recording of the Cubase Key Editor."><source src="media/copy.mp4" type="video/mp4"></video>
+            <button class="bigplay" type="button" aria-label="Play"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M7 4.5v15l13-7.5z"/></svg></button>
+          </div>
+        </figure>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 4. before / after -->
+<section id="difference">
+  <div class="wrap split flip">
+    <div class="text">
+      <p class="kicker">5 · See the difference</p>
+      <h2>Same click, different note</h2>
+      <p>Same editor, same spot, same Draw click. With plain Quantize Link you get a grid-length note at the toolbar velocity. With Cuantify you get the group you selected.</p>
+      <div class="ba-btns">
+        <button type="button" data-ba="0" aria-pressed="false">Before: Quantize Link</button>
+        <button type="button" data-ba="100" aria-pressed="false">After: Cuantify</button>
+      </div>
+    </div>
+    <div class="media">
+      <div class="ba" id="ba">
+        <img class="before" src="media/before.webp" width="900" height="514" loading="lazy" alt="Result of a Draw click with Length Quantize set to Quantize Link: one short note at a low velocity.">
+        <div class="after"><img src="media/after.webp" width="900" height="514" loading="lazy" alt="Result of the same Draw click with Cuantify: three notes copied from the group, with the same length and velocity."></div>
+        <span class="tag l">Quantize Link</span><span class="tag r">Cuantify</span>
+        <div class="handle"></div>
+        <input type="range" min="0" max="100" value="50" step="1" aria-label="Drag to compare Quantize Link and Cuantify">
+      </div>
+      <p class="cap">The three red notes on the left are the group; the click lands at the same spot in both pictures.</p>
+    </div>
+  </div>
+</section>
+
+<!-- 5. also handy -->
+<section id="handy">
+  <div class="wrap">
+    <p class="kicker">6–7 · Also handy</p>
+    <h2>Fine-tune while you stamp</h2>
+    <div class="handy">
+      <div class="block">
+        <figure class="demo paused" data-clip="drag">
+          <div class="frame">
+            <video muted loop playsinline preload="none" poster="media/drag-poster.webp" aria-label="Recording: pressing and dragging right with the Draw tool stretches every note of the stamped group."><source src="media/drag.mp4" type="video/mp4"></video>
+            <button class="bigplay" type="button" aria-label="Play"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M7 4.5v15l13-7.5z"/></svg></button>
+          </div>
+        </figure>
+        <h3>6 · Drag to set the length</h3>
+        <p>A small horizontal wobble (up to 4 px) is ignored. Drag further to set the length; every note of a stamped group changes together.</p>
+        <div class="chips"><span class="chip key">Draw tool</span><span class="chip key">press + drag →</span></div>
+      </div>
+      <div class="block">
+        <figure class="demo paused" data-clip="lock">
+          <div class="frame">
+            <video muted loop playsinline preload="none" poster="media/lock-poster.webp" aria-label="Recording: with the pitch lock on, the ghost of the group stays on the locked pitches while the pointer moves up and down."><source src="media/lock.mp4" type="video/mp4"></video>
+            <button class="bigplay" type="button" aria-label="Play"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M7 4.5v15l13-7.5z"/></svg></button>
+          </div>
+        </figure>
+        <h3>7 · Lock the pitch</h3>
+        <p>Bind a key to <span class="path">Cuantify - Toggle pitch lock</span> (Settings &gt; Key Commands, category Cubays; no default key). While it is on, new notes land on the pitch you last touched; time still follows the pointer.</p>
+        <div class="chips"><span class="chip key">your key</span><span class="chip key">press again to unlock</span></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 6. settings and limits -->
+<section id="settings">
+  <div class="wrap">
+    <p class="kicker">Settings and limits</p>
+    <h2>What you can change, and what it does not do</h2>
+    <p class="sub">Find them in <span class="path">Settings &gt; Mods &gt; Cuantify</span>. A change applies within a quarter of a second, no restart.</p>
+    <table class="tbl">
+      <thead><tr><th>Setting</th><th>Default</th><th>What it does</th></tr></thead>
+      <tbody>
+        <tr><td>Velocity source</td><td class="def">latest</td><td>Where a new note's velocity comes from: the latest change wins, always the template, or always the toolbar Insert Velocity box.</td></tr>
+        <tr><td>Hover ghost preview</td><td class="def">on</td><td>The ghost. It is the master switch for every ghost.</td></tr>
+        <tr><td>Multi-select sets template</td><td class="def">on</td><td>Selecting two or more notes makes a stampable group.</td></tr>
+        <tr><td>Ghost for other values</td><td class="def">on</td><td>Also shows a one-note ghost for any other Length Quantize value.</td></tr>
+        <tr><td>Double-click follows Cuantify</td><td class="def">on</td><td>A double-click insert with the Select tool behaves like a Draw click. Off: plain Cubase.</td></tr>
+        <tr><td>Draw drag threshold (px)</td><td class="def">4</td><td>Horizontal dead zone before a drag changes the length. 0 to 16; 0 turns it off.</td></tr>
+      </tbody>
+    </table>
+    <ul class="nots">
+      <li>Safe for your projects: Cuantify is saved as plain Quantize Link, so Cubase without the mod opens them cleanly.</li>
+      <li>The Drum Editor and its Insert Length menu are not covered.</li>
+      <li>Only Cubase Pro 16.0.5 (16.0.5.174) is supported; on any other build the mod stays inactive.</li>
+      <li>The pitch lock needs a Cubays core with key-command support; the rest works without it.</li>
+    </ul>
+  </div>
+</section>
+
+<!-- 7. get it -->
+<section id="get" class="get">
+  <div class="wrap">
+    <h2>Get Cuantify</h2>
+    <p class="sub" style="margin-inline:auto">Open source (GPLv3). Download the zip from the latest release, then follow the three steps above.</p>
+    <div class="cta">
+      <a class="btn" href="https://github.com/Cubays/cubays-cuantify/releases/latest">Download the zip</a>
+      <a class="btn ghost" href="https://github.com/Cubays/cubays-cuantify#readme">Read the README</a>
+    </div>
+    <p class="req">Needs Cubase Pro 16.0.5 (licensed) and Cubays. Found a problem? <a href="https://github.com/Cubays/cubays-cuantify/issues">Open an issue</a>.</p>
+  </div>
+</section>
+
+<section style="padding:0 0 40px;border-top:0">
+  <div class="wrap">
+    <details>
+      <summary>About the pictures</summary>
+      <p>All recordings are screen captures of Cubase Pro 16.0.5 with Cuantify 1.0.0 running, in the English interface. The notes, pitches and velocities were set up for the demo; the behaviour shown is what the mod does. The mouse pointer, the click rings and the key labels were drawn onto the recordings afterwards, from the steps that drove each take; they match what happened on screen but Cubase itself does not show them (the key shown for the pitch lock is just the one bound for the demo). Each clip returns to its starting state at the end by using undo.</p>
+    </details>
+  </div>
+</section>
+
+</main>
+
+<footer>
+  <div class="wrap">
+    <p>Cuantify is not affiliated with Steinberg. A licensed copy of Cubase is required; Cubays never touches Cubase's licensing. Cubase and Steinberg are trademarks of Steinberg Media Technologies GmbH. Cuantify is free software under the GPLv3 with the Cubays mod exception.</p>
+  </div>
+</footer>
+
+<script>
+(function(){
+  "use strict";
+  var reduce=window.matchMedia&&window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  /* ---------- clips: cue points (seconds, caption) ---------- */
+  var CLIPS={
+    copy:{src:"media/copy.mp4",poster:"media/copy-poster.webp",cues:[
+      [0,"The note you touched last is the template"],
+      [0.6,"Hover with Draw: a ghost previews the new note"],
+      [1.7,"Click: a copy, same length and velocity"],
+      [3.4,"Click elsewhere: another copy"],
+      [4.6,"Undo, twice: back to the start"]]},
+    ghost:{src:"media/ghost.mp4",poster:"media/ghost-poster.webp",cues:[
+      [0,"Three notes are selected: the group template"],
+      [0.3,"Hover with Draw: a ghost of the whole group follows"],
+      [2.0,"It snaps to the grid, step by step"],
+      [3.5,"It follows the pitch under the pointer"],
+      [4.7,"Leave the editor: the ghost goes away"]]},
+    group:{src:"media/group.mp4",poster:"media/group-poster.webp",cues:[
+      [0,"Three selected notes are the group template"],
+      [1.2,"Hover: the ghost is the whole group"],
+      [2.7,"One click stamps the whole group"],
+      [4.4,"One undo removes it all"]]},
+    drag:{src:"media/drag.mp4",poster:"media/drag-poster.webp",cues:[
+      [0,"A group is the template"],
+      [2.4,"Press: the group is stamped"],
+      [2.9,"Drag right: every note gets longer"],
+      [3.5,"Release: the new length stays"],
+      [4.9,"Undo: back in one step"]]},
+    lock:{src:"media/lock.mp4",poster:"media/lock-poster.webp",cues:[
+      [0,"Three selected notes are the group template"],
+      [0.5,"Unlocked: the ghost follows the pointer's pitch"],
+      [2.3,"Press your pitch-lock key: the ghost snaps to the template's rows"],
+      [2.7,"Move up and down: the pitch stays put"],
+      [4.2,"Click: the group lands on the locked pitches"],
+      [5.8,"Lock off, undo"]]}
+  };
+
+  var ICON_PLAY='<svg class="i-play" viewBox="0 0 24 24"><path fill="currentColor" d="M7 4.5v15l13-7.5z"/></svg>';
+  var ICON_PAUSE='<svg class="i-pause" viewBox="0 0 24 24"><path fill="currentColor" d="M6 4.5h4v15H6zM14 4.5h4v15h-4z"/></svg>';
+  function fmt(t){t=Math.max(0,t||0);var m=Math.floor(t/60),s=Math.floor(t%60);return m+":"+(s<10?"0":"")+s;}
+  function updatePP(d){
+    if(!d)return;var b=d.querySelector(".pp");if(!b)return;
+    b.setAttribute("aria-label",d.classList.contains("paused")?"Play":"Pause");
+  }
+
+  /* ---------- demo player ---------- */
+  function Demo(el,withControls){
+    var self=this;
+    this.el=el;this.v=el.querySelector("video");this.clip=el.getAttribute("data-clip");
+    this.inView=true;this.userPaused=reduce;
+    var frame=el.querySelector(".frame");
+    this.big=el.querySelector(".bigplay");
+    var bar=document.createElement("div");bar.className="bar";
+    bar.innerHTML='<button class="pp" type="button">'+ICON_PLAY+ICON_PAUSE+'</button><input class="scrub" type="range" min="0" max="1000" value="0" step="1"><span class="time">0:00 / 0:00</span>';
+    el.appendChild(bar);
+    this.pp=bar.querySelector(".pp");this.scrub=bar.querySelector(".scrub");this.time=bar.querySelector(".time");
+    this.list=document.createElement("ol");this.list.className="cues";el.appendChild(this.list);
+    this.pp.addEventListener("click",function(){self.toggle();});
+    this.big.addEventListener("click",function(){self.userPaused=false;self.play();});
+    this.v.addEventListener("click",function(){self.toggle();});
+    this.scrub.addEventListener("input",function(){
+      var d=self.v.duration||0;self.v.currentTime=d*self.scrub.value/1000;self.userPaused=true;self.v.pause();self.sync();
+    });
+    this.v.addEventListener("play",function(){el.classList.remove("paused");updatePP(el);});
+    this.v.addEventListener("pause",function(){el.classList.add("paused");updatePP(el);});
+    this.v.addEventListener("timeupdate",function(){self.sync();});
+    this.v.addEventListener("loadedmetadata",function(){self.sync();});
+    el.addEventListener("keydown",function(e){
+      if(e.key===" "&&e.target===self.v){e.preventDefault();self.toggle();}
+    });
+    el.tabIndex=-1;
+    el._demo=this;
+    this.load(this.clip,true);
+    if("IntersectionObserver" in window){
+      new IntersectionObserver(function(es){
+        es.forEach(function(en){self.inView=en.isIntersecting;self.auto();});
+      },{threshold:.35}).observe(el);
+    }
+  }
+  Demo.prototype.load=function(name,initial){
+    var c=CLIPS[name];if(!c)return;
+    this.clip=name;this.el.setAttribute("data-clip",name);
+    var src=this.v.querySelector("source");
+    if(!initial||src.getAttribute("src")!==c.src){src.setAttribute("src",c.src);this.v.setAttribute("poster",c.poster);this.v.load();}
+    this.renderCues();this.sync();
+  };
+  Demo.prototype.renderCues=function(){
+    var self=this,c=CLIPS[this.clip];this.list.innerHTML="";
+    c.cues.forEach(function(q,i){
+      var li=document.createElement("li"),b=document.createElement("button");
+      b.type="button";b.innerHTML="<b>"+(i+1)+"</b><span></span>";
+      b.lastChild.textContent=q[1];
+      b.addEventListener("click",function(){self.v.currentTime=q[0];self.userPaused=true;self.v.pause();self.sync();});
+      li.appendChild(b);self.list.appendChild(li);
+    });
+  };
+  Demo.prototype.sync=function(){
+    var d=this.v.duration||0,t=this.v.currentTime||0;
+    if(d)this.scrub.value=Math.round(1000*t/d);
+    this.time.textContent=fmt(t)+" / "+fmt(d);
+    var c=CLIPS[this.clip],idx=0;
+    for(var i=0;i<c.cues.length;i++){if(t>=c.cues[i][0]-0.05)idx=i;}
+    [].forEach.call(this.list.querySelectorAll("button"),function(b,i){b.classList.toggle("on",i===idx);});
+  };
+  Demo.prototype.play=function(){var p=this.v.play();if(p&&p.catch)p.catch(function(){});};
+  Demo.prototype.toggle=function(){if(this.v.paused){this.userPaused=false;this.play();}else{this.userPaused=true;this.v.pause();}};
+  Demo.prototype.auto=function(){
+    if(!this.inView){this.v.pause();return;}
+    if(!this.userPaused&&this.v.paused&&!document.hidden)this.play();
+  };
+  var demos=[];
+  [].forEach.call(document.querySelectorAll(".demo"),function(el){demos.push(new Demo(el));});
+  document.addEventListener("visibilitychange",function(){
+    demos.forEach(function(d){if(document.hidden)d.v.pause();else d.auto();});
+  });
+
+  /* ---------- gesture tabs: one shared frame ---------- */
+  var gdemo=document.getElementById("gesture-demo");
+  document.getElementById("gesture-cues").appendChild(gdemo._demo.list);
+  var tabs=[].slice.call(document.querySelectorAll(".tabs [role=tab]"));
+  function selectTab(t,focus){
+    var name=t.getAttribute("data-clip");
+    tabs.forEach(function(x){x.setAttribute("aria-selected",x===t?"true":"false");x.tabIndex=x===t?0:-1;});
+    [].forEach.call(document.querySelectorAll(".gesture-text"),function(g){g.hidden=g.getAttribute("data-for")!==name;});
+    var d=gdemo._demo;d.userPaused=reduce;d.load(name);
+    d.v.setAttribute("aria-label","Recording: "+t.textContent.replace(/^\d+ · /,""));
+    if(!reduce)d.play();
+    if(focus)t.focus();
+  }
+  tabs.forEach(function(t,i){
+    t.tabIndex=i===0?0:-1;
+    t.addEventListener("click",function(){selectTab(t);});
+    t.addEventListener("keydown",function(e){
+      var k=e.key,n=tabs.length,j=-1;
+      if(k==="ArrowRight")j=(i+1)%n;else if(k==="ArrowLeft")j=(i+n-1)%n;
+      if(j>=0){e.preventDefault();selectTab(tabs[j],true);}
+    });
+  });
+
+  /* ---------- before / after ---------- */
+  var ba=document.getElementById("ba"),bar=ba.querySelector("input"),btns=[].slice.call(document.querySelectorAll("[data-ba]"));
+  function setPos(p){
+    ba.style.setProperty("--pos",p+"%");bar.value=p;
+    btns.forEach(function(b){b.setAttribute("aria-pressed",String(+b.getAttribute("data-ba")===+p));});
+  }
+  bar.addEventListener("input",function(){setPos(+bar.value);});
+  btns.forEach(function(b){b.addEventListener("click",function(){
+    var to=+b.getAttribute("data-ba"),from=+bar.value;
+    if(reduce){setPos(to);return;}
+    var t0=null;
+    (function step(ts){t0=t0||ts;var k=Math.min(1,(ts-t0)/380),e=1-Math.pow(1-k,3);setPos(Math.round(from+(to-from)*e));if(k<1)requestAnimationFrame(step);})(performance.now());
+  });});
+  setPos(50);
+
+  /* ---------- start ---------- */
+  if(!reduce){
+    // autoplay starts once the first frame is ready; the observer pauses clips that are off screen
+    demos.forEach(function(d){d.auto();});
+  }
+})();
+</script>
+</body>
+</html>

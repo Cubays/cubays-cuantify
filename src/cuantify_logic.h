@@ -11,7 +11,7 @@ namespace cuantify {
 constexpr double   kPpq                   = 480.0;
 constexpr double   kTicksPerBar           = 1920.0;
 constexpr double   kMinStampNoteTicks     = 1.0;    // never insert <= 0 tick notes (prevents curve hangs)
-constexpr double   kMinDragNoteTicks      = 15.0;   // 1/128 note at 480 PPQ (matches approved demo)
+constexpr double   kMinDragNoteTicks      = 15.0;   // 1/128 note at 480 PPQ (15 ticks)
 constexpr int32_t  kMinPitch              = 0;
 constexpr int32_t  kMaxPitch              = 127;
 constexpr int32_t  kMinVelocity           = 1;
@@ -186,7 +186,7 @@ struct VelocityArbiter {
     bool useTemplateVelocity(VelocitySource src, bool hasTemplate) const;
 };
 
-// Template capture rules (matching design + demo).
+// Template capture rules (design rules).
 // Selections exceeding kMaxGroupTemplateNotes return false and leave tpl unchanged.
 bool captureSingleNote(TemplateState& tpl, double lengthTicks, int32_t velocity, int32_t pitch, uint64_t anchorId);
 bool captureSelection(TemplateState& tpl, GroupSnapshot& snapshot,
