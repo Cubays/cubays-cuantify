@@ -19,7 +19,7 @@ Pick **Quantize Link (Cuantify)** in the Length Quantize dropdown, select or res
 
 ## Install
 
-Requirements: **Cubase Pro 16.0.5** (build `16.0.5.174`; licensed copy, Cuantify is not affiliated with Steinberg) and Cubays 1.0.0 or later.
+Requirements: **Cubase Pro 16.0.10** (build `16.0.10.208`; licensed copy, Cuantify is not affiliated with Steinberg) and Cubays 1.2.0 or later.
 
 1. Open Cubase **Settings > Mods** (or the Lower Zone **Mods** tab) and click **Install .zip**, then pick the Cuantify zip.
 2. Or unpack the `cuantify` folder into `%APPDATA%\Cubays\mods\cuantify\`.
@@ -52,7 +52,7 @@ The mod also keeps a `selected` entry in the same file (not a user setting): it 
 
 ## Limits
 
-- Only Cubase Pro 16.0.5 (`16.0.5.174`) is supported.
+- Only Cubase Pro 16.0.10 (`16.0.10.208`) is supported.
 - Enabling, disabling, or updating the mod needs a Cubase restart.
 - The Drum Editor (*Insert Length*) is not covered.
 - Group templates are capped at 256 notes; larger selections leave the current template untouched.
@@ -75,7 +75,7 @@ cmake -S . -B build -G "NMake Makefiles" -DCMAKE_BUILD_TYPE=RelWithDebInfo
 cmake --build build
 ```
 
-The staged mod folder (`mod.json`, `cuantify.dll`, `CHANGELOG.md`, `CHANGELOG.zh-CN.md`) and `cuantify-1.0.0.zip` come out in `dist\`. To install, copy
+The staged mod folder (`mod.json`, `cuantify.dll`, `CHANGELOG.md`, `CHANGELOG.zh-CN.md`) and `cuantify-1.2.0.zip` come out in `dist\`. To install, copy
 `dist\cuantify` to `%APPDATA%\Cubays\mods\cuantify`, or use Cubays' "Install .zip". The mod is built against the Cubays mod
 SDK in `sdk/` (MIT); `sdk/CUBAYS_VERSION` names the Cubays version that copy came from. The guide for mod authors is `sdk/docs/MODS.md` (task index: `sdk/docs/API-INDEX.md`).
 

@@ -1,15 +1,15 @@
 {
   "id": "cuantify",
   "name": "Cuantify",
-  "version": "1.0.0",
+  "version": "1.2.0",
   "repo": "Cubays/cubays-cuantify",
-  "minCubays": "1.0.0",
+  "minCubays": "1.2.0",
   "author": "Cubays",
   "description": {
     "en": "Adds a Cuantify option to Length Quantize so new MIDI notes copy the length, velocity, or multi-note group of the last touched note(s).",
     "zh": "在长度量化中加入 Cuantify 选项：新画的 MIDI 音符沿用最后碰过的音符（或多音符组）的长度、力度或整组形状。"
   },
-  "cubase": ["16.0.5"],
+  "cubase": ["16.0.10.208"],
   "hotReload": false,
   "dll": "cuantify.dll",
   "skin": [],

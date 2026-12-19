@@ -1,4 +1,5 @@
 #include "cuantify_logic.h"
+#include "cubase/touchpoints_json.h"
 
 #include <algorithm>
 #include <cmath>
@@ -871,6 +872,394 @@ void testInsertToolAndLockedGestureMods()
     CHECK(pitchLockedGestureMods(8) == 8);                 // Win kept
 }
 
+void testSnapSlotRules()
+{
+    CHECK(snapFlagsAreMenuEnum(0x800u));
+    CHECK(snapFlagsAreMenuEnum(0x1800u));
+    CHECK(!snapFlagsAreMenuEnum(0x7FFu));
+
+    // setInt: the user's pick of Cuantify / another value is stored; own writes, persistence reads and menu swaps are not
+    CHECK(classifySnapChange(false, false, 0, 25, false) == SnapChange::Selected);
+    CHECK(classifySnapChange(false, false, 0, 5, true) == SnapChange::Deselected);
+    CHECK(classifySnapChange(false, false, 0, 25, true) == SnapChange::NoChange);
+    CHECK(classifySnapChange(false, false, 0, 0, false) == SnapChange::NoChange);
+    CHECK(classifySnapChange(true, false, 0, 25, false) == SnapChange::Ignore);
+    CHECK(classifySnapChange(false, true, 0, 25, false) == SnapChange::Ignore);
+    CHECK(classifySnapChange(false, false, kSnapFlagMenuEnum, 25, false) == SnapChange::Ignore);
+    CHECK(snapChangeHidesGhost(true, 0));
+    CHECK(!snapChangeHidesGhost(true, kSnapFlagMenuEnum));
+    CHECK(!snapChangeHidesGhost(false, 0));
+
+    // fromString: index 25 comes back only when fromString left 0 and called no setInt
+    CHECK(fromStringRestoresCuantify(0, 7, 7));
+    CHECK(!fromStringRestoresCuantify(0, 7, 8));
+    CHECK(!fromStringRestoresCuantify(5, 7, 7));
+    CHECK(reapplyCuantifyAfterRead(true, 0));
+    CHECK(!reapplyCuantifyAfterRead(true, 25));
+    CHECK(!reapplyCuantifyAfterRead(false, 0));
+}
+
+void testInsertScopeRules()
+{
+    CHECK(insertLengthFromTemplate(true, false, 0.0, true));
+    CHECK(insertLengthFromTemplate(true, false, -1.0, true));
+    CHECK(!insertLengthFromTemplate(false, false, 0.0, true));   // no insert scope (CC curves, List drags): stock
+    CHECK(!insertLengthFromTemplate(true, true, 0.0, true));     // after the drag threshold unlocked: stock drag
+    CHECK(!insertLengthFromTemplate(true, false, 12.0, true));   // not the first call
+    CHECK(!insertLengthFromTemplate(true, false, 0.0, false));   // no template yet
+    CHECK_NEAR(sanitizeStockInsertLength(240.0, false), 240.0, 0.0);
+    CHECK_NEAR(sanitizeStockInsertLength(0.0, false), kMinStampNoteTicks, 0.0);
+    CHECK_NEAR(sanitizeStockInsertLength(-3.0, true), kMinLinearPartSeconds, 0.0);
+    CHECK_NEAR(sanitizeStockInsertLength(std::nan(""), true), kMinLinearPartSeconds, 0.0);
+    CHECK_NEAR(sanitizeStockInsertLength(INFINITY, false), kMinStampNoteTicks, 0.0);
+    CHECK(insertVelocityFromTemplate(true, true, true, true));
+    CHECK(!insertVelocityFromTemplate(false, true, true, true));
+    CHECK(!insertVelocityFromTemplate(true, false, true, true));
+    CHECK(!insertVelocityFromTemplate(true, true, false, true));
+    CHECK(!insertVelocityFromTemplate(true, true, true, false));
+    CHECK(chordVelocityOverrides(true) && !chordVelocityOverrides(false));
+}
+
+void testStampedExtraPlans()
+{
+    using Step = ExtraPlan::Step;
+    // no note: nothing
+    CHECK(planExtraUpdate(false, true, 3, 60, 62, 40, 50).step == Step::Skip);
+    // nothing moved: nothing
+    CHECK(planExtraUpdate(true, true, 3, 60, 60, 40, 40).step == Step::Skip);
+    // pitch moved, extra stays in range: pitch follows, no velocity change
+    ExtraPlan a = planExtraUpdate(true, true, 3, 60, 62, 40, 40);
+    CHECK(a.step == Step::Update && a.setPitch && !a.setVelocity && a.targetPitch == 65);
+    // velocity only
+    ExtraPlan b = planExtraUpdate(true, true, 3, 60, 60, 40, 55);
+    CHECK(b.step == Step::Update && !b.setPitch && b.setVelocity);
+    // both
+    ExtraPlan c = planExtraUpdate(true, true, -2, 60, 61, 40, 41);
+    CHECK(c.step == Step::Update && c.setPitch && c.setVelocity && c.targetPitch == 59);
+    // leaves the range: dropped once, then skipped while it stays out
+    CHECK(planExtraUpdate(true, true, 12, 120, 125, 40, 40).step == Step::Drop);
+    CHECK(planExtraUpdate(true, false, 12, 125, 126, 40, 40).step == Step::Skip);
+    // comes back: restored with its target pitch (velocity is the restore's own job)
+    ExtraPlan d = planExtraUpdate(true, false, 12, 125, 110, 40, 60);
+    CHECK(d.step == Step::Restore && d.targetPitch == 122);
+    // out of the part and nothing else moved in pitch: velocity change does not touch it
+    CHECK(planExtraUpdate(true, false, 12, 125, 125, 40, 60).step == Step::Skip);
+
+    // chord audition membership
+    CHECK(isChordAuditionMember(true, true, 0.0, 60, 4, 64));
+    CHECK(!isChordAuditionMember(true, true, 120.0, 60, 4, 64));   // starts later
+    CHECK(!isChordAuditionMember(false, true, 0.0, 60, 4, 64));    // out of the part
+    CHECK(!isChordAuditionMember(true, false, 0.0, 60, 4, 64));
+    CHECK(!isChordAuditionMember(true, true, 0.0, 60, 4, 60));     // failed drop left it on the anchor pitch
+    CHECK(!isChordAuditionMember(true, true, 0.0, 126, 4, 130));   // relative pitch out of range
+    CHECK(extraLengthNeedsUpdate(10.0, 10.000002));
+    CHECK(!extraLengthNeedsUpdate(10.0, 10.0000005));
+}
+
+void testPitchLockAndToolbar()
+{
+    CHECK(decidePitchLockToggle(true, false, false) == PitchLockToggle::TurnOff);   // off always works
+    CHECK(decidePitchLockToggle(false, false, true) == PitchLockToggle::NotCuantify);
+    CHECK(decidePitchLockToggle(false, true, false) == PitchLockToggle::NoAnchorPitch);
+    CHECK(decidePitchLockToggle(false, true, true) == PitchLockToggle::TurnOn);
+    CHECK(toolbarEditIsLogged(false, 40, 40));   // winner flipped to the toolbar
+    CHECK(toolbarEditIsLogged(true, 41, 40));    // value changed
+    CHECK(!toolbarEditIsLogged(true, 40, 40));   // same value, toolbar already ahead
+}
+
+void testSettingsFromTexts()
+{
+    Settings prev;
+    prev.selected = true;
+    SettingTexts none;
+    Settings d = settingsFromTexts(prev, none);
+    CHECK(d.selected && d.ghost && d.groupTemplate && d.doubleClickFollows && d.ghostOtherValues);
+    CHECK(d.dragThresholdPx == kDefaultDragThreshPx && d.velocitySource == VelocitySource::Latest);
+    CHECK(!userSettingsDiffer(d, prev));
+
+    SettingTexts t;
+    t.velocitySource = "template"; t.ghost = "false"; t.dragThresholdPx = "99"; t.groupTemplate = "off";
+    t.doubleClickFollows = "0"; t.ghostOtherValues = "no";
+    Settings s = settingsFromTexts(prev, t);
+    CHECK(s.velocitySource == VelocitySource::Template && !s.ghost && s.dragThresholdPx == kMaxDragThreshPx);
+    CHECK(!s.groupTemplate && !s.doubleClickFollows && !s.ghostOtherValues && s.selected);
+    CHECK(userSettingsDiffer(s, prev));
+    Settings onlySelected = prev;
+    onlySelected.selected = false;
+    CHECK(!userSettingsDiffer(onlySelected, prev));      // `selected` is the mod's own, not a user setting
+
+    // legacy v1 key
+    SettingTexts legacy;
+    legacy.copyVelocity = "false";
+    CHECK(settingsFromTexts(prev, legacy).velocitySource == VelocitySource::Toolbar);
+    legacy.velocitySource = "template";
+    CHECK(settingsFromTexts(prev, legacy).velocitySource == VelocitySource::Template);
+    CHECK(shouldMigrateLegacyVelocity(false, true));
+    CHECK(!shouldMigrateLegacyVelocity(true, true));
+    CHECK(!shouldMigrateLegacyVelocity(false, false));
+}
+
+void testSelectionEventRules()
+{
+    SelectionSuppressor sup;
+    SelectionIdCache cache;
+    const std::vector<uint64_t> ids{ 1, 2, 3 };
+
+    CHECK(classifySelectionEvent(0, false, false, {}, sup, cache) == SelectionEvent::Cleared);
+    CHECK(classifySelectionEvent(-1, false, false, {}, sup, cache) == SelectionEvent::Cleared);
+    CHECK(classifySelectionEvent(300, false, true, {}, sup, cache) == SelectionEvent::OversizedCap);
+    CHECK(classifySelectionEvent(2, false, false, {}, sup, cache) == SelectionEvent::NotUsable);   // CC events only
+    CHECK(classifySelectionEvent(3, true, false, ids, sup, cache) == SelectionEvent::Changed);
+
+    cache.set(ids);
+    CHECK(classifySelectionEvent(3, true, false, { 3, 1, 2 }, sup, cache) == SelectionEvent::SameMembership);
+    CHECK(classifySelectionEvent(2, true, false, { 1, 2 }, sup, cache) == SelectionEvent::Changed);
+
+    // the suppressor wins over the cache and stays armed on a match; a miss disarms it
+    sup.arm({ 1, 2, 3 });
+    CHECK(classifySelectionEvent(3, true, false, ids, sup, cache) == SelectionEvent::Suppressed);
+    CHECK(sup.isActive());
+    CHECK(classifySelectionEvent(3, true, false, { 3, 2, 1 }, sup, cache) == SelectionEvent::Suppressed);
+    CHECK(classifySelectionEvent(1, true, false, { 9 }, sup, cache) == SelectionEvent::Changed);
+    CHECK(!sup.isActive());
+    // suppression is not consulted for the empty / oversized / unusable outcomes
+    sup.arm({ 1 });
+    CHECK(classifySelectionEvent(0, false, false, {}, sup, cache) == SelectionEvent::Cleared);
+    CHECK(sup.isActive());
+
+    // finishInteractiveEdit
+    CHECK(finishEditFirstStep(true, false) == FinishEditFirst::HintSingle);
+    CHECK(finishEditFirstStep(true, true) == FinishEditFirst::FromSelection);
+    CHECK(finishEditFirstStep(false, false) == FinishEditFirst::FromSelection);
+    CHECK(finishEditWhenSelectionUnusable(true, true) == FinishEditFallback::Oversized);
+    CHECK(finishEditWhenSelectionUnusable(false, true) == FinishEditFallback::HintSingle);
+    CHECK(finishEditWhenSelectionUnusable(false, false) == FinishEditFallback::Nothing);
+}
+
+void testNoteEditRules()
+{
+    // Info Line: End, Length always; Start only with the trim bit; Velocity is its own kind; the rest never
+    EditKind k = classifyInfoLineTag(kInfoTagEnd, 0);
+    CHECK(k.length && !k.velocity && k.any());
+    CHECK(classifyInfoLineTag(kInfoTagLength, 0).length);
+    CHECK(!classifyInfoLineTag(kInfoTagStart, 0).any());                       // Move
+    CHECK(classifyInfoLineTag(kInfoTagStart, kInfoCtrlTrimBit).length);
+    CHECK(!classifyInfoLineTag(kInfoTagStart, 0xFD).any());                    // every other bit set, trim bit clear
+    k = classifyInfoLineTag(kInfoTagVelocity, 0);
+    CHECK(!k.length && k.velocity);
+    CHECK(!classifyInfoLineTag(0x22867, 0xFF).any());
+    CHECK(!classifyInfoLineTag(0, 0xFF).any());
+    // List Editor
+    CHECK(classifyListTag(kListTagEnd).length && classifyListTag(kListTagLength).length);
+    CHECK(classifyListTag(kListTagValue2Velocity).velocity && !classifyListTag(kListTagValue2Velocity).length);
+    CHECK(!classifyListTag(0x7B).any() && !classifyListTag(0x85).any());
+    CHECK(kInfoTagStart == 0x22868 && kInfoTagEnd == 0x22869 && kInfoTagLength == 0x2286A && kInfoTagVelocity == 0x22871);
+    CHECK(kListTagEnd == 0x7C && kListTagLength == 0x7D && kListTagValue2Velocity == 0x84);
+    CHECK(controllerModeIsVelocity(0) && !controllerModeIsVelocity(7) && !controllerModeIsVelocity(1));
+    CHECK(curveToolModeIsPaint(1) && !curveToolModeIsPaint(0) && !curveToolModeIsPaint(2));
+
+    // passive command recorders
+    CHECK(lengthCommandTracked(4u, true, true, true, true));
+    CHECK(lengthCommandTracked(0xFFu, true, true, true, true));
+    CHECK(!lengthCommandTracked(0u, true, true, true, true));                  // length bit clear
+    CHECK(!lengthCommandTracked(3u, true, true, true, true));
+    CHECK(!lengthCommandTracked(4u, false, true, true, true));
+    CHECK(!lengthCommandTracked(4u, true, false, true, true));
+    CHECK(!lengthCommandTracked(4u, true, true, false, true));                 // part is not an MMidiPart
+    CHECK(!lengthCommandTracked(4u, true, true, true, false));                 // event is not a note
+    CHECK(verticalCommandTracked(true, true, true, true));
+    CHECK(!verticalCommandTracked(false, true, true, true));
+    CHECK(!verticalCommandTracked(true, true, false, true));
+    CHECK(lengthChangedByCommand(1.0, 2.0, 1.0, 2.5));
+    CHECK(lengthChangedByCommand(1.0, 2.0, 0.5, 2.0));
+    CHECK(!lengthChangedByCommand(1.0, 2.0, 1.0 + 1e-10, 2.0 - 1e-10));
+
+    // before / after measures
+    std::vector<NoteMeasure> a{ { 1, 0.0, 10.0, 40 }, { 2, 5.0, 10.0, 50 } };
+    std::vector<NoteMeasure> b = a;
+    CHECK(!noteMeasuresChanged(a, b, true, true));
+    b[1].lenPart = 11.0;
+    CHECK(noteMeasuresChanged(a, b, true, false));
+    CHECK(!noteMeasuresChanged(a, b, false, true));                            // length change ignored for a velocity edit
+    b = a; b[0].startPart = 0.5;
+    CHECK(noteMeasuresChanged(a, b, true, false));                             // a left-edge resize moves the start
+    b = a; b[0].velocity = 41;
+    CHECK(noteMeasuresChanged(a, b, false, true));
+    CHECK(!noteMeasuresChanged(a, b, true, false));
+    b = a; b[0].id = 9;
+    CHECK(noteMeasuresChanged(a, b, false, false));                            // membership always counts
+    b = a; b.pop_back();
+    CHECK(noteMeasuresChanged(a, b, false, false));
+    b = a; b[0].lenPart += 1e-10;
+    CHECK(!noteMeasuresChanged(a, b, true, true));
+
+    // edit scope
+    int n1 = 0, n2 = 0, v = 0, c = 0;
+    EditScope off = EditScope::begin(nullptr, true, true);
+    CHECK(!off.active && !off.tracksLength() && !off.tracksVelocity());
+    EditScope sc = EditScope::begin(&v, true, false);
+    CHECK(sc.active && sc.tracksLength() && !sc.tracksVelocity() && !sc.anyModified && sc.viewer == &v);
+    sc.recordNote(&n1);
+    CHECK(sc.anyModified && sc.lastNote == &n1 && sc.lastNoteCtx == nullptr);
+    sc.recordNote(&n2, &c);
+    CHECK(sc.lastNote == &n2 && sc.lastNoteCtx == &c);
+    sc.recordNote(&n1);                                                        // a command record keeps the earlier context
+    CHECK(sc.lastNote == &n1 && sc.lastNoteCtx == &c);
+}
+
+void testDirectSizeGesture()
+{
+    int m = 0, other = 0, note = 0;
+    DirectSizeGesture g;
+    CHECK(!g.owns(&m));
+    g.begin(&m);
+    CHECK(g.owns(&m) && !g.owns(&other) && !g.hasBefore && !g.sawRealCmdChange);
+    g.before.push_back(NoteMeasure{ 1, 0.0, 1.0, 40 });
+    g.hasBefore = true;
+    g.sawEdit(false, &note);
+    CHECK(!g.sawRealCmdChange && g.lastNote == nullptr);
+    g.sawEdit(true, &note);
+    CHECK(g.sawRealCmdChange && g.lastNote == &note);
+    g.begin(&other);                                                           // a new gesture forgets everything
+    CHECK(g.owns(&other) && !g.hasBefore && g.before.empty() && !g.sawRealCmdChange && g.lastNote == nullptr);
+    g.clear();
+    CHECK(!g.owns(&other));
+
+    CHECK(directSizeIsCommitting(true, 0));
+    CHECK(!directSizeIsCommitting(true, 1));
+    CHECK(!directSizeIsCommitting(false, 0));
+    CHECK(decideDirectSizeCommit(true, true, true, true, false) == DirectSizeCommit::CompareSnapshots);
+    CHECK(decideDirectSizeCommit(true, true, true, true, true) == DirectSizeCommit::CompareSnapshots);
+    CHECK(decideDirectSizeCommit(true, true, true, false, true) == DirectSizeCommit::HintNote);
+    CHECK(decideDirectSizeCommit(true, true, true, false, false) == DirectSizeCommit::None);
+    CHECK(decideDirectSizeCommit(false, true, true, true, true) == DirectSizeCommit::None);   // Cubase failed
+    CHECK(decideDirectSizeCommit(true, false, true, true, true) == DirectSizeCommit::None);   // cancelled
+    CHECK(decideDirectSizeCommit(true, true, false, true, true) == DirectSizeCommit::None);   // another gesture's manipulator
+}
+
+void testUndoScope()
+{
+    UndoScope u;
+    CHECK(!u.active() && u.depth() == 0);
+    CHECK(u.enter());                                                          // outermost
+    CHECK(u.active() && u.depth() == 1);
+    u.recordViewerSelection(100, { 1, 2 });
+    u.recordViewerSelection(200, { 3 });
+    u.recordViewerSelection(100, { 1, 2, 4 });                                 // later snapshot of the same viewer replaces
+    CHECK(u.snapshotCount() == 2);
+    CHECK(!u.enter());                                                         // nested
+    CHECK(u.depth() == 2);
+    CHECK(u.leave().empty());                                                  // nested end arms nothing
+    CHECK(u.active() && u.snapshotCount() == 2);
+    auto sets = u.leave();                                                     // outermost end
+    CHECK(!u.active() && u.snapshotCount() == 0);
+    CHECK(sets.size() == 2);
+    CHECK(sets.size() == 2 && sets[0] == std::vector<uint64_t>({ 1, 2, 4 }) && sets[1] == std::vector<uint64_t>({ 3 }));
+
+    // empty snapshots are not armed; the next step starts clean
+    CHECK(u.enter());
+    u.recordViewerSelection(1, {});
+    u.recordViewerSelection(2, { 7 });
+    auto s2 = u.leave();
+    CHECK(s2.size() == 1 && s2[0] == std::vector<uint64_t>({ 7 }));
+    CHECK(u.enter());
+    CHECK(u.snapshotCount() == 0);
+    CHECK(u.leave().empty());
+    CHECK(u.leave().empty() && !u.active());                                   // a stray leave never goes negative
+    CHECK(u.enter() && u.depth() == 1);
+
+    // feeding the sets into the suppressor: both viewers' sets stay armed
+    SelectionSuppressor sup;
+    sup.arm({ 99 });
+    sup.clear();
+    for (const auto& ids : sets) sup.armAdditional(ids);
+    CHECK(sup.setCount() == 2);
+    CHECK(sup.matchesAndMaintain({ 4, 1, 2 }) && sup.matchesAndMaintain({ 3 }));
+}
+
+void testHoverRules()
+{
+    using Kind = HoverVerdict::Kind;
+    HoverVerdict v = hoverEarlyGate(true, true, true, false, false);
+    CHECK(v.kind == Kind::Proceed && v.reason == nullptr);
+    v = hoverEarlyGate(false, true, true, false, false);
+    CHECK(v.kind == Kind::Hide && std::string(v.reason) == "setting off");
+    v = hoverEarlyGate(true, false, false, false, false);
+    CHECK(v.kind == Kind::Hide && std::string(v.reason) == "Length Quantize is not Cuantify");
+    CHECK(hoverEarlyGate(true, true, false, false, false).kind == Kind::Proceed);   // stock ghost for other values
+    CHECK(hoverEarlyGate(true, true, true, true, false).kind == Kind::Ignore);
+    CHECK(hoverEarlyGate(true, true, true, true, true).kind == Kind::Ignore);       // inside onMouseDown wins over the button
+    v = hoverEarlyGate(true, true, true, false, true);
+    CHECK(v.kind == Kind::Hide && std::string(v.reason) == "mouse button down");
+    CHECK(hoverEarlyGate(false, false, false, true, true).kind == Kind::Hide);      // setting off is tested first
+    // log reasons the baseline reads
+    CHECK(std::string(kHoverNoteExpression) == "Note Expression layer active");
+    CHECK(std::string(kHoverToolNoInsert) == "a click would not insert (tool / Alt)");
+    CHECK(std::string(kHoverOverNote) == "pointer is over a note");
+    CHECK(std::string(kHoverBeforeStart) == "before project start");
+
+    CHECK(hoverTimeUsable(0.5) && !hoverTimeUsable(0.0) && !hoverTimeUsable(-1.0) && !hoverTimeUsable(std::nan("")));
+    CHECK(hoverStillFresh(true, true, 10, 20, 10, 20));
+    CHECK(!hoverStillFresh(true, true, 11, 20, 10, 20));
+    CHECK(!hoverStillFresh(true, true, 10, 21, 10, 20));
+    CHECK(!hoverStillFresh(false, true, 10, 20, 10, 20));
+    CHECK(!hoverStillFresh(true, false, 10, 20, 10, 20));
+
+    const int16_t alt[2]   = { 0, 0x38 };
+    const int16_t ctrl[2]  = { 0, 0x37 };
+    const int16_t altMod[2] = { 1, 0x38 };
+    const int16_t altHi[2] = { 0, 0x0138 };                                     // only the low byte is the key code
+    CHECK(isAltKeyEvent(alt) && !isAltKeyEvent(ctrl) && !isAltKeyEvent(altMod) && !isAltKeyEvent(nullptr));
+    CHECK(isAltKeyEvent(altHi));
+
+    // ghost key: identical inputs equal; each input matters
+    GhostKey k0 = makeGhostKey(1920.0, 64, kNoAnchorPitch, true, 5, 25, true, 40, 0x1000, 0.0);
+    CHECK(k0 == makeGhostKey(1920.0, 64, kNoAnchorPitch, true, 5, 25, true, 40, 0x1000, 0.0));
+    CHECK(k0.pitch == 64 && !k0.pitchLock && k0.tplSeq == 5 && k0.velBits == (0x10000 | 40));
+    CHECK(!(k0 == makeGhostKey(1920.5, 64, kNoAnchorPitch, true, 5, 25, true, 40, 0x1000, 0.0)));
+    CHECK(!(k0 == makeGhostKey(1920.0, 65, kNoAnchorPitch, true, 5, 25, true, 40, 0x1000, 0.0)));
+    CHECK(!(k0 == makeGhostKey(1920.0, 64, kNoAnchorPitch, true, 6, 25, true, 40, 0x1000, 0.0)));
+    CHECK(!(k0 == makeGhostKey(1920.0, 64, kNoAnchorPitch, true, 5, 5, true, 40, 0x1000, 0.0)));
+    CHECK(!(k0 == makeGhostKey(1920.0, 64, kNoAnchorPitch, true, 5, 25, false, 40, 0x1000, 0.0)));
+    CHECK(!(k0 == makeGhostKey(1920.0, 64, kNoAnchorPitch, true, 5, 25, true, 41, 0x1000, 0.0)));
+    CHECK(!(k0 == makeGhostKey(1920.0, 64, kNoAnchorPitch, true, 5, 25, true, 40, 0x2000, 0.0)));
+    CHECK(!(k0 == makeGhostKey(1920.0, 64, kNoAnchorPitch, true, 5, 25, true, 40, 0x1000, 120.0)));
+    // a stock ghost (other Length Quantize value) ignores the template version; the pitch lock pins the key pitch
+    CHECK(makeGhostKey(1.0, 60, kNoAnchorPitch, false, 9, 5, false, 40, 1, 30.0).tplSeq == 0);
+    GhostKey lk = makeGhostKey(1.0, 60, 72, true, 9, 25, false, 40, 1, 0.0);
+    CHECK(lk.pitch == 72 && lk.pitchLock);
+    CHECK(makeGhostKey(1.0, 60, kNoAnchorPitch, true, 1, 25, false, 500, 1, 0.0).velBits == 127);   // clamped like the toolbar value
+
+    // paint frame and geometry check
+    PxRect wide = ghostBorderFrame(PxRect{ 10, 5, 20, 15 });
+    CHECK(wide == (PxRect{ 10, 5, 20, 15 }));
+    PxRect thin = ghostBorderFrame(PxRect{ 10, 5, 12, 15 });
+    CHECK(thin == (PxRect{ 5, 5, 17, 15 }));
+    CHECK(ghostBorderFrame(PxRect{ 10, 5, 13, 15 }) == (PxRect{ 10, 5, 13, 15 }));          // 3 px is not thin
+    const int32_t same[4] = { 1, 2, 3, 4 };
+    const int32_t diff[4] = { 1, 2, 3, 5 };
+    CHECK(ghostGeometryMatches(PxRect{ 1, 2, 3, 4 }, same) && !ghostGeometryMatches(PxRect{ 1, 2, 3, 4 }, diff));
+}
+
+// cubase.json beside mod.json is generated from the touchpoint table (src/cubase/touchpoints.cpp): the two must agree.
+// CUBASE_JSON_PATH (and CORE_MAP_PATH, when the monorepo has the core source) are set by CMakeLists.txt.
+void testCubaseJson()
+{
+#ifdef CUBASE_JSON_PATH
+    #ifdef CORE_MAP_PATH
+    const char* coreMap = CORE_MAP_PATH;
+#else
+    const char* coreMap = nullptr;
+#endif
+    const std::string why = cuantify::cubase::tp::compareCubaseJson(CUBASE_JSON_PATH, coreMap);
+    if (!why.empty()) std::fprintf(stderr, "%s\n", why.c_str());
+    CHECK(why.empty());
+#else
+    std::fprintf(stderr, "CUBASE_JSON_PATH is not defined: build the self-test through CMakeLists.txt\n");
+    CHECK(false);
+#endif
+}
+
 } // namespace
 
 int main()
@@ -896,6 +1285,17 @@ int main()
     testSelectionAnchorPitch();
     testAnchorPitchFollowsLastTouched();
     testInsertToolAndLockedGestureMods();
+    testSnapSlotRules();
+    testInsertScopeRules();
+    testStampedExtraPlans();
+    testPitchLockAndToolbar();
+    testSettingsFromTexts();
+    testSelectionEventRules();
+    testNoteEditRules();
+    testDirectSizeGesture();
+    testUndoScope();
+    testHoverRules();
+    testCubaseJson();
 
     std::printf("cuantify-selftest: %d passed, %d failed\n", g_passed, g_failed);
     return g_failed == 0 ? 0 : 1;

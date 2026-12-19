@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace cuantify {
@@ -301,5 +302,255 @@ int32_t computeRelativeVelocity(int32_t initialNoteVel, int32_t newAnchorVel, in
 // Length Quantize labels. Menu item: u"Quantize Link (Cuantify)" / zh u"量化链接 (Cuantify)" (outside a click-insert
 // Cuantify behaves as Quantize Link). Closed toolbar box: plain u"Cuantify" in both languages (too narrow for a suffix).
 std::u16string formatLengthSnapLabelU16(bool isMenuEnumeration, bool zh);
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Batch 2 step 1: decision rules that used to sit inside the Cubase detours of cuantify.cpp. Everything below is plain
+// values (no Cubase object, no pointer is dereferenced); the detours read Cubase, ask these functions, then act.
+// ---------------------------------------------------------------------------------------------------------------------
+
+// --- Length Quantize slot (PLengthSnapValue) ---
+constexpr uint32_t kSnapFlagMenuEnum = 0x800u;   // PLengthSnapValue::flags bit: menu enumeration / silent temp swap
+
+bool snapFlagsAreMenuEnum(uint32_t flags);
+
+// What PLengthSnapValue::setInt means for the mod once Cubase has stored the value (UI thread, global value only).
+enum class SnapChange { Ignore, Selected, Deselected, NoChange };
+// inPersistenceRead / inInternalSetInt: the mod's own re-apply or a project / prefs read is on the stack; menu-enum swaps are
+// ignored; NoChange = the stored `selected` setting already says the same.
+SnapChange classifySnapChange(bool inPersistenceRead, bool inInternalSetInt, uint32_t flags, int32_t curValue, bool storedSelected);
+// A new Length Quantize value hides a visible hover ghost unless it is a menu-enumeration swap.
+bool snapChangeHidesGhost(bool ghostVisible, uint32_t flags);
+
+// PLengthSnapValue::fromString ("Set Insert Length" key commands) runs with value 0 while Cuantify is selected; afterwards
+// index 25 is put back only when fromString left 0 and never called setInt (the setInt sequence number did not move).
+bool fromStringRestoresCuantify(int32_t valueAfter, uint64_t seqBefore, uint64_t seqAfter);
+// A persisted or re-read value of 25 must come back after a read.
+bool reapplyCuantifyAfterRead(bool storedSelected, int32_t currentValue);
+
+// --- insert scope: what Cubase's own insert functions are told while a click-insert gesture is on the stack ---
+// The template length replaces getInsertLength only inside an active scope, before the drag unlocked, on the first call
+// (draggedLen <= 0) and with a template; everything else is Quantize Link (value 0).
+bool insertLengthFromTemplate(bool scopeActive, bool dragUnlocked, double draggedLenPart, bool hasTemplate);
+// getInsertLength answer from the stock path: a non-finite or non-positive length becomes the smallest usable part length
+// (linear time base: kMinLinearPartSeconds, musical: kMinStampNoteTicks).
+constexpr double kMinLinearPartSeconds = 1e-4;
+double sanitizeStockInsertLength(double stock, bool linearTimebase);
+bool insertVelocityFromTemplate(bool scopeActive, bool hasTemplate, bool viewerSnapIsCuantify, bool templateVelocityWins);
+// Chord tool reads its velocity at construction: the template's anchor velocity goes in first when the template wins.
+bool chordVelocityOverrides(bool templateVelocityWins);
+
+// --- stamped extras of a group click (the notes after the anchor) ---
+struct ExtraPlan {
+    enum class Step { Skip, Drop, Restore, Update };
+    Step    step         = Step::Skip;
+    int32_t targetPitch  = 0;      // Restore / Update: the stored pitch of the extra
+    bool    setPitch     = false;  // Update: the pitch moved (Alt pitch drag)
+    bool    setVelocity  = false;  // Update: the anchor velocity moved
+};
+// What an anchor pitch / velocity change does to one stamped extra: out-of-range extras leave the part (Drop), come back
+// when the pitch returns (Restore, which sets velocity itself), the others follow (Update).
+ExtraPlan planExtraUpdate(bool hasNote, bool inPart, int32_t dp, int32_t anchorPitchBefore, int32_t anchorPitchAfter,
+                          int32_t anchorVelBefore, int32_t anchorVelAfter);
+// An extra sounds with the anchor (chord audition) when it is in the part, starts with the anchor and still sits on its
+// relative pitch (a failed drop leaves it on the anchor's absolute pitch: not part of the chord).
+bool isChordAuditionMember(bool inPart, bool hasNote, double dtTicks, int32_t anchorPitch, int32_t dp, int32_t actualPitch);
+// Drag-length of an extra is rewritten only when the target differs from its current length by 1e-6 or more.
+bool extraLengthNeedsUpdate(double targetPartLen, double currentPartLen);
+
+// --- pitch lock key command ---
+enum class PitchLockToggle { TurnOff, NotCuantify, NoAnchorPitch, TurnOn };
+PitchLockToggle decidePitchLockToggle(bool lockOn, bool snapIsCuantify, bool hasAnchorPitch);
+
+// --- toolbar Insert Velocity box ---
+// One log line per user edit that flipped the winner or changed the value.
+bool toolbarEditIsLogged(bool winnerWasToolbar, int32_t newValue, int32_t lastValue);
+
+// --- settings read at use time ---
+// Texts as read from the setting store; nullptr = key not stored. `prev` keeps `selected` (owned by the mod).
+struct SettingTexts {
+    const char* velocitySource     = nullptr;
+    const char* copyVelocity       = nullptr;   // legacy v1 key
+    const char* ghost              = nullptr;
+    const char* dragThresholdPx    = nullptr;
+    const char* groupTemplate      = nullptr;
+    const char* doubleClickFollows = nullptr;
+    const char* ghostOtherValues   = nullptr;
+};
+Settings settingsFromTexts(const Settings& prev, const SettingTexts& t);
+bool userSettingsDiffer(const Settings& a, const Settings& b);   // every field but `selected`
+// An old v1 `copyVelocity` is written once as `velocitySource` when no `velocitySource` is stored.
+bool shouldMigrateLegacyVelocity(bool hasVelocitySource, bool hasLegacyCopyVelocity);
+
+// --- selection events and the template ---
+// Outcome of one MSelection::ChangeEvent of a non-drum MIDI viewer.
+enum class SelectionEvent {
+    Cleared,          // nothing selected: all bookkeeping forgotten
+    OversizedCap,     // more notes than the group cap: template unchanged, bookkeeping forgotten (log once)
+    NotUsable,        // the selection holds no usable note: ignored
+    Suppressed,       // an armed set (stamp, chord, undo / redo restore) matches: the template is not touched
+    SameMembership,   // same ids as the last captured selection: only the anchor pitch may follow
+    Changed           // a new selection: capture it
+};
+// Order of the tests is the rule: count, collection, suppressor (stateful), id cache.
+SelectionEvent classifySelectionEvent(int32_t rawCount, bool collected, bool exceededCap, const std::vector<uint64_t>& noteIds,
+                                      SelectionSuppressor& suppressor, const SelectionIdCache& cache);
+
+// finishInteractiveEdit: an unselected single note edited by a gesture is the template on its own; otherwise the live
+// selection is captured as a whole.
+enum class FinishEditFirst { HintSingle, FromSelection };
+FinishEditFirst finishEditFirstStep(bool hintIsNote, bool hintSelected);
+enum class FinishEditFallback { Oversized, HintSingle, Nothing };
+FinishEditFallback finishEditWhenSelectionUnusable(bool exceededCap, bool hintIsNote);
+
+// --- interactive note edits: which Info Line / List Editor / lane edits count ---
+struct EditKind {
+    bool length   = false;
+    bool velocity = false;
+    bool any() const { return length || velocity; }
+};
+// Info Line tags of MEventInfoController (MMidiNoteController): Start only counts as a length edit with the trim bit.
+constexpr uint32_t kInfoTagStart             = 0x22868;
+constexpr uint32_t kInfoTagEnd               = 0x22869;
+constexpr uint32_t kInfoTagLength            = 0x2286A;
+constexpr uint32_t kInfoTagVelocity          = 0x22871;
+constexpr uint32_t kInfoCtrlTrimBit          = 2u;
+// List Editor tags of PListMatrixDef::update.
+constexpr uint32_t kListTagEnd               = 0x7C;
+constexpr uint32_t kListTagLength            = 0x7D;
+constexpr uint32_t kListTagValue2Velocity    = 0x84;
+EditKind classifyInfoLineTag(uint32_t tag, uint32_t ctrlFlags);
+EditKind classifyListTag(uint32_t tag);
+// PMidiControllerView::mode 0 = Velocity lane (7 / 8 / 9 Note Expression, the rest CC / pitch bend); PCurveTool mode 1 = Paint.
+constexpr int32_t kCtrlViewModeVelocity      = 0;
+constexpr int32_t kCurveToolModePaint        = 1;
+bool controllerModeIsVelocity(int32_t mode);
+bool curveToolModeIsPaint(int32_t mode);
+// MLengthCommand flags bit 4 = length changed.
+constexpr uint32_t kLenCmdLengthChangedBit   = 4u;
+// A passive command recorder tracks a command only inside a matching edit scope with all its objects usable.
+bool lengthCommandTracked(uint32_t cmdFlags, bool hasEvent, bool hasPart, bool partIsMidiPart, bool eventIsMidiNote);
+bool verticalCommandTracked(bool hasNote, bool hasPart, bool partIsMidiPart, bool noteIsMidiNote);
+bool lengthChangedByCommand(double startBefore, double lenBefore, double startAfter, double lenAfter);
+
+// Part-space measurement of a selected note, for before / after diffing of one gesture.
+struct NoteMeasure {
+    uint64_t id        = 0;
+    double   startPart = 0.0;
+    double   lenPart   = 0.0;
+    int32_t  velocity  = 0;
+};
+bool noteMeasuresChanged(const std::vector<NoteMeasure>& before, const std::vector<NoteMeasure>& after,
+                         bool checkLength, bool checkVelocity);
+
+// The scope an interactive edit (resize, velocity) records into: active only while one verified gesture is on the stack.
+// The pointers are opaque identity tokens, never dereferenced here.
+struct EditScope {
+    bool  active        = false;
+    void* viewer        = nullptr;
+    bool  trackLength   = false;
+    bool  trackVelocity = false;
+    bool  anyModified   = false;
+    void* lastNote      = nullptr;
+    void* lastNoteCtx   = nullptr;
+
+    static EditScope begin(void* viewer, bool trackLength, bool trackVelocity);
+    bool tracksLength() const   { return active && trackLength; }
+    bool tracksVelocity() const { return active && trackVelocity; }
+    void recordNote(void* note);                       // a note changed (context unknown)
+    void recordNote(void* note, void* ctx);            // a note changed with its edit context
+};
+
+// PDirectSizeEventManipulator (direct-mode edge resize): phase 1 = mouse down, 2 = move, else mouse up.
+struct DirectSizeGesture {
+    void*                    manip            = nullptr;
+    bool                     hasBefore        = false;
+    bool                     sawRealCmdChange = false;
+    void*                    lastNote         = nullptr;
+    std::vector<NoteMeasure> before;
+
+    void clear();
+    bool owns(const void* m) const { return manip == m; }
+    void begin(void* m);                               // mouse-down: starts a gesture; `before` / `hasBefore` are filled by the caller
+    void sawEdit(bool anyModified, void* note);        // during phases 1 / 2 (records the note once a real change was seen)
+};
+enum class DirectSizeCommit { None, CompareSnapshots, HintNote };
+// Mouse-up of the gesture: a committed (not cancelled) gesture of the owner either compares the selection measures taken
+// at mouse-down with now, or, without a mouse-down snapshot, trusts a length command that was seen.
+DirectSizeCommit decideDirectSizeCommit(bool ok, bool committing, bool owner, bool hasBefore, bool sawRealCmdChange);
+bool directSizeIsCommitting(bool hasMacroCmd, uint8_t cancelled);
+
+// --- undo / redo scope ---
+// Undo and redo steps never change the template; the selections the step restores are snapshotted per viewer while the
+// viewer is live and armed as suppressed sets when the outermost step has ended.
+class UndoScope {
+public:
+    bool active() const { return depth_ > 0; }
+    int  depth() const  { return depth_; }
+    // Returns true for the outermost step (the caller then also clears the selection suppressor).
+    bool enter();
+    // Ends one step; for the outermost one returns the non-empty selection snapshots to arm (in order), else nothing.
+    std::vector<std::vector<uint64_t>> leave();
+    // Latest selection ids of one viewer (key = its identity, never dereferenced); replaces an earlier snapshot.
+    void recordViewerSelection(uintptr_t viewerKey, std::vector<uint64_t> ids);
+    size_t snapshotCount() const { return snapshots_.size(); }
+
+private:
+    int depth_ = 0;
+    std::vector<std::pair<uintptr_t, std::vector<uint64_t>>> snapshots_;
+};
+
+// --- hover ghost ---
+// Key of the ghost on screen: while it is unchanged a mouse move changes nothing.
+struct GhostKey {
+    double    snapped   = 0.0;     // snapped start (project time) of the anchor
+    int32_t   pitch     = -1;      // displayed pitch row of the anchor (the locked stored pitch while the pitch lock holds)
+    uint64_t  tplSeq    = 0;       // template version
+    int32_t   velBits   = 0;       // velocity decision (template or toolbar) + toolbar value
+    uintptr_t ctxKey    = 0;       // identity of the target edit context, never dereferenced
+    bool      pitchLock = false;   // anchor pitch locked to the template's
+    double    stockLen  = 0.0;     // a stock ghost's insert length (it changes with the Quantize grid within one cell)
+    int32_t   snapIdx   = -1;      // the viewer's Length Quantize value (a stock ghost's length depends on it)
+
+    bool operator==(const GhostKey& o) const
+    {
+        return snapped == o.snapped && pitch == o.pitch && tplSeq == o.tplSeq &&
+               velBits == o.velBits && ctxKey == o.ctxKey && pitchLock == o.pitchLock && snapIdx == o.snapIdx &&
+               stockLen == o.stockLen;
+    }
+};
+GhostKey makeGhostKey(double snapped, int32_t displayedPitch, int32_t lockedStoredPitch, bool cuantifyOn, uint64_t templateSeq,
+                      int32_t snapIdx, bool templateVelocity, int32_t toolbarVelocity, uintptr_t ctxKey, double stockLen);
+
+// First tests of a mouse move over a Key Editor, in the order they are made. Hide carries the log reason; Ignore returns
+// without touching the ghost (Cubase's own onMouseDown is on the stack).
+struct HoverVerdict {
+    enum class Kind { Proceed, Hide, Ignore };
+    Kind        kind   = Kind::Proceed;
+    const char* reason = nullptr;
+};
+HoverVerdict hoverEarlyGate(bool ghostSetting, bool ghostOtherValues, bool snapIsCuantify, bool insideMouseDown, bool mouseButtonDown);
+// The remaining hover exits are decided by Cubase calls made in sequence; their log reasons live here.
+extern const char* const kHoverNoteExpression;      // "Note Expression layer active"
+extern const char* const kHoverToolNoInsert;        // "a click would not insert (tool / Alt)"
+extern const char* const kHoverOverNote;            // "pointer is over a note"
+extern const char* const kHoverNoScratchNote;       // "scratch note unavailable"
+extern const char* const kHoverNoTimeScale;         // "no time scale"
+extern const char* const kHoverNoTimeAtPointer;     // "no time at pointer"
+extern const char* const kHoverBeforeStart;         // "before project start"
+extern const char* const kHoverNoEditContext;       // "no edit context"
+extern const char* const kHoverNoStockLength;       // "no stock insert length (no active part, or another time base)"
+// A pointer position left of the project start has no time (NaN too); same for the snapped time.
+bool hoverTimeUsable(double time);
+// The hover seen again at a key press: the cursor must still sit where the last hover left it.
+bool hoverStillFresh(bool haveHover, bool gotCursor, int32_t curX, int32_t curY, int32_t savedX, int32_t savedY);
+// Steinberg key event {modifier mask, key code}: the Alt key (code 0x38) with no modifier bits re-evaluates the ghost.
+constexpr uint8_t kVkeySteinbergAlt = 0x38;
+bool isAltKeyEvent(const int16_t* keyEvent);
+// Frame of a ghost note exactly as KeyAndDrumViewerEventImage::drawBorder draws it: notes under 3 px wide get the frame
+// widened by kThinNoteBorderPad on each side.
+constexpr int32_t kThinNoteBorderPad = 5;
+PxRect ghostBorderFrame(const PxRect& note);
+// Our geometry of the anchor against Cubase's own getEventRect (diagnostic).
+bool ghostGeometryMatches(const PxRect& ours, const int32_t cubase[4]);
 
 } // namespace cuantify

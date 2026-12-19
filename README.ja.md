@@ -21,7 +21,7 @@ Length Quantize のドロップダウンで **Quantize Link (Cuantify)** を選�
 
 ## インストール
 
-必要環境：**Cubase Pro 16.0.5**（ビルド `16.0.5.174`。正規ライセンス版。Cuantify は Steinberg とは無関係です）と Cubays 1.0.0 以降。
+必要環境：**Cubase Pro 16.0.10**（ビルド `16.0.10.208`。正規ライセンス版。Cuantify は Steinberg とは無関係です）と Cubays 1.2.0 以降。
 
 1. Cubase の **Settings > Mods**（または Lower Zone の **Mods** タブ）を開いて **Install .zip** をクリックし、Cuantify の zip を選びます。
 2. または、`cuantify` フォルダーを `%APPDATA%\Cubays\mods\cuantify\` に展開します。
@@ -54,7 +54,7 @@ Settings > Mods > Cuantify（保存先は `%APPDATA%\Cubays\settings\cuantify.js
 
 ## 制限事項
 
-- 対応しているのは Cubase Pro 16.0.5（`16.0.5.174`）だけです。
+- 対応しているのは Cubase Pro 16.0.10（`16.0.10.208`）だけです。
 - Mod の有効化、無効化、更新には Cubase の再起動が必要です。
 - Drum Editor（*Insert Length*）には対応していません。
 - グループテンプレートは 256 ノートまでです。それより大きい選択では、現在のテンプレートは変わりません。

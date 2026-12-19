@@ -21,7 +21,7 @@
 
 ## 安裝
 
-需求：**Cubase Pro 16.0.5**（組建 `16.0.5.174`；正版授權，Cuantify 與 Steinberg 無關聯）以及 Cubays 1.0.0 或更新版本。
+需求：**Cubase Pro 16.0.10**（組建 `16.0.10.208`；正版授權，Cuantify 與 Steinberg 無關聯）以及 Cubays 1.2.0 或更新版本。
 
 1. 開啟 Cubase 的 **Settings > Mods**（或下部區域的 **Mods** 分頁），按一下 **Install .zip**，然後選擇 Cuantify 的 zip。
 2. 或將 `cuantify` 資料夾解壓縮到 `%APPDATA%\Cubays\mods\cuantify\`。
@@ -54,7 +54,7 @@ Settings > Mods > Cuantify（儲存於 `%APPDATA%\Cubays\settings\cuantify.json`
 
 ## 限制
 
-- 僅支援 Cubase Pro 16.0.5（`16.0.5.174`）。
+- 僅支援 Cubase Pro 16.0.10（`16.0.10.208`）。
 - 啟用、停用或更新此 mod 需要重新啟動 Cubase。
 - 不涵蓋 Drum Editor（*Insert Length*）。
 - 群組模板上限為 256 個音符；更大的選取範圍會讓目前的模板保持不變。

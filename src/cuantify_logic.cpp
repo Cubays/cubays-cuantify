@@ -570,4 +570,362 @@ std::u16string formatLengthSnapLabelU16(bool isMenuEnumeration, bool zh)
     return zh ? u"\u91CF\u5316\u94FE\u63A5 (Cuantify)" : u"Quantize Link (Cuantify)";
 }
 
+// ---------------------------------------------------------------------------------------------------------------------
+// Batch 2 step 1: decision rules moved out of the Cubase detours (see the header).
+// ---------------------------------------------------------------------------------------------------------------------
+
+bool snapFlagsAreMenuEnum(uint32_t flags)
+{
+    return (flags & kSnapFlagMenuEnum) != 0;
+}
+
+SnapChange classifySnapChange(bool inPersistenceRead, bool inInternalSetInt, uint32_t flags, int32_t curValue, bool storedSelected)
+{
+    if (inPersistenceRead || inInternalSetInt) return SnapChange::Ignore;
+    if (snapFlagsAreMenuEnum(flags)) return SnapChange::Ignore;
+    const bool isSelected = (curValue == kCuantifySnapIndex);
+    if (isSelected == storedSelected) return SnapChange::NoChange;
+    return isSelected ? SnapChange::Selected : SnapChange::Deselected;
+}
+
+bool snapChangeHidesGhost(bool ghostVisible, uint32_t flags)
+{
+    return ghostVisible && !snapFlagsAreMenuEnum(flags);
+}
+
+bool fromStringRestoresCuantify(int32_t valueAfter, uint64_t seqBefore, uint64_t seqAfter)
+{
+    return valueAfter == kQuantizeLinkIndex && seqAfter == seqBefore;
+}
+
+bool reapplyCuantifyAfterRead(bool storedSelected, int32_t currentValue)
+{
+    return storedSelected && currentValue != kCuantifySnapIndex;
+}
+
+bool insertLengthFromTemplate(bool scopeActive, bool dragUnlocked, double draggedLenPart, bool hasTemplate)
+{
+    return scopeActive && !dragUnlocked && draggedLenPart <= 0.0 && hasTemplate;
+}
+
+double sanitizeStockInsertLength(double stock, bool linearTimebase)
+{
+    if (std::isfinite(stock) && stock > 0.0) return stock;
+    return linearTimebase ? kMinLinearPartSeconds : kMinStampNoteTicks;
+}
+
+bool insertVelocityFromTemplate(bool scopeActive, bool hasTemplate, bool viewerSnapIsCuantify, bool templateVelocityWins)
+{
+    return scopeActive && hasTemplate && viewerSnapIsCuantify && templateVelocityWins;
+}
+
+bool chordVelocityOverrides(bool templateVelocityWins)
+{
+    return templateVelocityWins;
+}
+
+ExtraPlan planExtraUpdate(bool hasNote, bool inPart, int32_t dp, int32_t anchorPitchBefore, int32_t anchorPitchAfter,
+                          int32_t anchorVelBefore, int32_t anchorVelAfter)
+{
+    ExtraPlan plan;
+    if (!hasNote) return plan;
+    if (anchorPitchAfter != anchorPitchBefore) {
+        int32_t target = 0;
+        if (!resolveRelativePitch(anchorPitchAfter, dp, target)) {
+            if (inPart) plan.step = ExtraPlan::Step::Drop;
+            return plan;
+        }
+        plan.targetPitch = target;
+        if (!inPart) {
+            plan.step = ExtraPlan::Step::Restore;
+            return plan;
+        }
+        plan.setPitch = true;
+    }
+    if (inPart && anchorVelAfter != anchorVelBefore) plan.setVelocity = true;
+    if (plan.setPitch || plan.setVelocity) plan.step = ExtraPlan::Step::Update;
+    return plan;
+}
+
+bool isChordAuditionMember(bool inPart, bool hasNote, double dtTicks, int32_t anchorPitch, int32_t dp, int32_t actualPitch)
+{
+    if (!inPart || !hasNote || dtTicks > 0.0) return false;
+    int32_t want = 0;
+    return resolveRelativePitch(anchorPitch, dp, want) && actualPitch == want;
+}
+
+bool extraLengthNeedsUpdate(double targetPartLen, double currentPartLen)
+{
+    return std::fabs(targetPartLen - currentPartLen) >= 1e-6;
+}
+
+PitchLockToggle decidePitchLockToggle(bool lockOn, bool snapIsCuantify, bool hasAnchorPitch)
+{
+    if (lockOn) return PitchLockToggle::TurnOff;
+    if (!snapIsCuantify) return PitchLockToggle::NotCuantify;
+    if (!hasAnchorPitch) return PitchLockToggle::NoAnchorPitch;
+    return PitchLockToggle::TurnOn;
+}
+
+bool toolbarEditIsLogged(bool winnerWasToolbar, int32_t newValue, int32_t lastValue)
+{
+    return !winnerWasToolbar || newValue != lastValue;
+}
+
+Settings settingsFromTexts(const Settings& prev, const SettingTexts& t)
+{
+    Settings next = prev;
+    next.velocitySource     = resolveVelocitySource(t.velocitySource, t.copyVelocity);
+    next.ghost              = parseBoolSetting(t.ghost, true);
+    next.dragThresholdPx    = parseThresholdSetting(t.dragThresholdPx, kDefaultDragThreshPx);
+    next.groupTemplate      = parseBoolSetting(t.groupTemplate, true);
+    next.doubleClickFollows = parseBoolSetting(t.doubleClickFollows, true);
+    next.ghostOtherValues   = parseBoolSetting(t.ghostOtherValues, true);
+    return next;
+}
+
+bool userSettingsDiffer(const Settings& a, const Settings& b)
+{
+    return a.velocitySource != b.velocitySource || a.ghost != b.ghost || a.dragThresholdPx != b.dragThresholdPx ||
+           a.groupTemplate != b.groupTemplate || a.doubleClickFollows != b.doubleClickFollows ||
+           a.ghostOtherValues != b.ghostOtherValues;
+}
+
+bool shouldMigrateLegacyVelocity(bool hasVelocitySource, bool hasLegacyCopyVelocity)
+{
+    return !hasVelocitySource && hasLegacyCopyVelocity;
+}
+
+SelectionEvent classifySelectionEvent(int32_t rawCount, bool collected, bool exceededCap, const std::vector<uint64_t>& noteIds,
+                                      SelectionSuppressor& suppressor, const SelectionIdCache& cache)
+{
+    if (rawCount <= 0) return SelectionEvent::Cleared;
+    if (!collected) return exceededCap ? SelectionEvent::OversizedCap : SelectionEvent::NotUsable;
+    if (suppressor.matchesAndMaintain(noteIds)) return SelectionEvent::Suppressed;
+    if (cache.matches(noteIds)) return SelectionEvent::SameMembership;
+    return SelectionEvent::Changed;
+}
+
+FinishEditFirst finishEditFirstStep(bool hintIsNote, bool hintSelected)
+{
+    return (hintIsNote && !hintSelected) ? FinishEditFirst::HintSingle : FinishEditFirst::FromSelection;
+}
+
+FinishEditFallback finishEditWhenSelectionUnusable(bool exceededCap, bool hintIsNote)
+{
+    if (exceededCap) return FinishEditFallback::Oversized;
+    return hintIsNote ? FinishEditFallback::HintSingle : FinishEditFallback::Nothing;
+}
+
+EditKind classifyInfoLineTag(uint32_t tag, uint32_t ctrlFlags)
+{
+    EditKind k;
+    k.length   = tag == kInfoTagEnd || tag == kInfoTagLength || (tag == kInfoTagStart && (ctrlFlags & kInfoCtrlTrimBit) != 0);
+    k.velocity = tag == kInfoTagVelocity;
+    return k;
+}
+
+EditKind classifyListTag(uint32_t tag)
+{
+    EditKind k;
+    k.length   = tag == kListTagEnd || tag == kListTagLength;
+    k.velocity = tag == kListTagValue2Velocity;
+    return k;
+}
+
+bool controllerModeIsVelocity(int32_t mode)
+{
+    return mode == kCtrlViewModeVelocity;
+}
+
+bool curveToolModeIsPaint(int32_t mode)
+{
+    return mode == kCurveToolModePaint;
+}
+
+bool lengthCommandTracked(uint32_t cmdFlags, bool hasEvent, bool hasPart, bool partIsMidiPart, bool eventIsMidiNote)
+{
+    return (cmdFlags & kLenCmdLengthChangedBit) != 0 && hasEvent && hasPart && partIsMidiPart && eventIsMidiNote;
+}
+
+bool verticalCommandTracked(bool hasNote, bool hasPart, bool partIsMidiPart, bool noteIsMidiNote)
+{
+    return hasNote && hasPart && partIsMidiPart && noteIsMidiNote;
+}
+
+bool lengthChangedByCommand(double startBefore, double lenBefore, double startAfter, double lenAfter)
+{
+    return std::fabs(startAfter - startBefore) > 1e-9 || std::fabs(lenAfter - lenBefore) > 1e-9;
+}
+
+bool noteMeasuresChanged(const std::vector<NoteMeasure>& before, const std::vector<NoteMeasure>& after,
+                         bool checkLength, bool checkVelocity)
+{
+    if (before.size() != after.size()) return true;
+    for (size_t i = 0; i < before.size(); ++i) {
+        if (before[i].id != after[i].id) return true;
+        if (checkLength &&
+            (std::fabs(before[i].lenPart - after[i].lenPart) > 1e-9 ||
+             std::fabs(before[i].startPart - after[i].startPart) > 1e-9)) {
+            return true;
+        }
+        if (checkVelocity && before[i].velocity != after[i].velocity) return true;
+    }
+    return false;
+}
+
+EditScope EditScope::begin(void* viewer, bool trackLength, bool trackVelocity)
+{
+    EditScope s;
+    s.active        = (viewer != nullptr);
+    s.viewer        = viewer;
+    s.trackLength   = trackLength;
+    s.trackVelocity = trackVelocity;
+    return s;
+}
+
+void EditScope::recordNote(void* note)
+{
+    anyModified = true;
+    lastNote    = note;
+}
+
+void EditScope::recordNote(void* note, void* ctx)
+{
+    anyModified = true;
+    lastNote    = note;
+    lastNoteCtx = ctx;
+}
+
+void DirectSizeGesture::clear()
+{
+    manip            = nullptr;
+    hasBefore        = false;
+    sawRealCmdChange = false;
+    lastNote         = nullptr;
+    before.clear();
+}
+
+void DirectSizeGesture::begin(void* m)
+{
+    clear();
+    manip = m;
+}
+
+void DirectSizeGesture::sawEdit(bool anyModified, void* note)
+{
+    if (!anyModified) return;
+    sawRealCmdChange = true;
+    lastNote         = note;
+}
+
+DirectSizeCommit decideDirectSizeCommit(bool ok, bool committing, bool owner, bool hasBefore, bool sawRealCmdChange)
+{
+    if (!ok || !committing || !owner) return DirectSizeCommit::None;
+    if (hasBefore) return DirectSizeCommit::CompareSnapshots;
+    return sawRealCmdChange ? DirectSizeCommit::HintNote : DirectSizeCommit::None;
+}
+
+bool directSizeIsCommitting(bool hasMacroCmd, uint8_t cancelled)
+{
+    return hasMacroCmd && cancelled == 0;
+}
+
+bool UndoScope::enter()
+{
+    const bool outermost = (depth_ == 0);
+    if (outermost) snapshots_.clear();
+    ++depth_;
+    return outermost;
+}
+
+std::vector<std::vector<uint64_t>> UndoScope::leave()
+{
+    std::vector<std::vector<uint64_t>> arm;
+    if (depth_ > 0) --depth_;
+    if (depth_ == 0) {
+        for (auto& entry : snapshots_) {
+            if (!entry.second.empty()) arm.push_back(std::move(entry.second));
+        }
+        snapshots_.clear();
+    }
+    return arm;
+}
+
+void UndoScope::recordViewerSelection(uintptr_t viewerKey, std::vector<uint64_t> ids)
+{
+    for (auto& entry : snapshots_) {
+        if (entry.first == viewerKey) {
+            entry.second = std::move(ids);
+            return;
+        }
+    }
+    snapshots_.emplace_back(viewerKey, std::move(ids));
+}
+
+GhostKey makeGhostKey(double snapped, int32_t displayedPitch, int32_t lockedStoredPitch, bool cuantifyOn, uint64_t templateSeq,
+                      int32_t snapIdx, bool templateVelocity, int32_t toolbarVelocity, uintptr_t ctxKey, double stockLen)
+{
+    GhostKey key;
+    key.snapped   = snapped;
+    key.pitch     = lockedStoredPitch != kNoAnchorPitch ? lockedStoredPitch : displayedPitch;
+    key.tplSeq    = cuantifyOn ? templateSeq : 0;
+    key.snapIdx   = snapIdx;
+    key.velBits   = (templateVelocity ? 0x10000 : 0) | clampVelocity(toolbarVelocity);
+    key.ctxKey    = ctxKey;
+    key.pitchLock = lockedStoredPitch != kNoAnchorPitch;
+    key.stockLen  = stockLen;
+    return key;
+}
+
+const char* const kHoverNoteExpression  = "Note Expression layer active";
+const char* const kHoverToolNoInsert    = "a click would not insert (tool / Alt)";
+const char* const kHoverOverNote        = "pointer is over a note";
+const char* const kHoverNoScratchNote   = "scratch note unavailable";
+const char* const kHoverNoTimeScale     = "no time scale";
+const char* const kHoverNoTimeAtPointer = "no time at pointer";
+const char* const kHoverBeforeStart     = "before project start";
+const char* const kHoverNoEditContext   = "no edit context";
+const char* const kHoverNoStockLength   = "no stock insert length (no active part, or another time base)";
+
+HoverVerdict hoverEarlyGate(bool ghostSetting, bool ghostOtherValues, bool snapIsCuantify, bool insideMouseDown, bool mouseButtonDown)
+{
+    using Kind = HoverVerdict::Kind;
+    if (!ghostSetting) return { Kind::Hide, "setting off" };
+    if (!ghostAllowedForSnap(true, ghostOtherValues, snapIsCuantify)) return { Kind::Hide, "Length Quantize is not Cuantify" };
+    if (insideMouseDown) return { Kind::Ignore, nullptr };
+    if (mouseButtonDown) return { Kind::Hide, "mouse button down" };
+    return {};
+}
+
+bool hoverTimeUsable(double time)
+{
+    return time > 0.0;
+}
+
+bool hoverStillFresh(bool haveHover, bool gotCursor, int32_t curX, int32_t curY, int32_t savedX, int32_t savedY)
+{
+    return haveHover && gotCursor && curX == savedX && curY == savedY;
+}
+
+bool isAltKeyEvent(const int16_t* keyEvent)
+{
+    return keyEvent && keyEvent[0] == 0 && static_cast<uint8_t>(keyEvent[1]) == kVkeySteinbergAlt;
+}
+
+PxRect ghostBorderFrame(const PxRect& note)
+{
+    PxRect f = note;
+    if (f.r - f.l < 3) {
+        f.l -= kThinNoteBorderPad;
+        f.r += kThinNoteBorderPad;
+    }
+    return f;
+}
+
+bool ghostGeometryMatches(const PxRect& ours, const int32_t cubase[4])
+{
+    return ours.l == cubase[0] && ours.t == cubase[1] && ours.r == cubase[2] && ours.b == cubase[3];
+}
+
 } // namespace cuantify
