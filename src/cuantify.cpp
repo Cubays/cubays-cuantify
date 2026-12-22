@@ -37,6 +37,7 @@
  *   painted after Cubase's own notes inside PKeyEditViewer::drawEvents with Cubase's own note colour
  *   (PMidiViewer::getEventColor on a scratch MMidiNote) and brush / pen primitives, only with alpha.
  *   Gone on mouse-down, mouse-leave, tool change, Length Quantize change, setting off.
+ *   Each ghost note carries the name Cubase would write on it (Cubase's own label function, font and size rule).
  * - Settings are read at use time (a file read at most every 250 ms), never only at start.
  *
  * v3:
@@ -49,10 +50,11 @@
  *   Key Commands) toggles a lock state; while it is on, every click-insert (Draw tool, the Object Selection tool with Alt, a
  *   double-click) puts the anchor on the pitch of the note last touched (the template anchor), a group keeps its
  *   intervals; the hover ghost sits on that row, and the pitch stays pinned for the whole gesture (nothing else moves
- *   it, the drag is stock). Off by itself without a template anchor pitch; not saved across restarts.
+ *   it, the drag is stock). Off by itself without a template anchor pitch; not saved across restarts. While it is on the
+ *   ghost carries a padlock beside its anchor; a toggle that is refused shows the reason at the pointer for a moment.
  * - The hover ghost and the lock cover every click that inserts: Draw tool, or Select tool with Alt held.
- * - `doubleClickFollows` (default on): off makes a Select-tool double-click insert fully stock (length, velocity,
- *   single note, no pitch lock, no chord audition).
+ * - `doubleClickFollows` (default off): a Select-tool double-click insert is fully stock (length, velocity, single note,
+ *   no pitch lock, no chord audition) and becomes the note last touched; on makes it follow Cuantify like a Draw click.
  * - `ghostOtherValues` (default on): the hover ghost also shows for every other Length Quantize value, as one
  *   stock note (Cubase's own insert length for that value, toolbar velocity; no template, group or pitch lock).
  *
@@ -607,6 +609,7 @@ struct GhostState {
     cb::Viewer*                 viewer  = nullptr; // identity of the viewer showing the ghost; the dtor hook drops it
     GhostKey                    key;
     std::vector<GhostNoteModel> notes;
+    int                         lockSpot = -1;     // where the padlock is (lockSpot of the logic), set by the first paint that shows room for it
 };
 
 GhostState  g_ghost;
@@ -615,6 +618,10 @@ bool        g_ghostBroken   = false;   // an exception inside a Cubase call swit
 cb::Viewer* g_hoverViewer   = nullptr; // the Key Editor the pointer is over (null after leave / mouse-down / viewer dtor) and the
 int32_t     g_hoverPt[2]    = { 0, 0 };// pointer there (view coordinates): a Shift press / release re-evaluates the ghost from here
 POINT       g_hoverScreen   = { 0, 0 };// the cursor in screen coordinates at that hover (a different one = the pointer has left)
+cb::Viewer* g_pressViewer   = nullptr; // the Key Editor last clicked, the point and the cursor of that click: until the mouse moves
+int32_t     g_pressPt[2]    = { 0, 0 };// again the pointer is still over that editor, though the hover ended with the click
+POINT       g_pressScreen   = { 0, 0 };
+bool        g_namesOff      = false;   // the note-name text failed: the ghost goes on without names for this session
 int         g_ghostDiagLeft = kGhostDiagBudget;
 int         g_ghostDiagLeftStock = kGhostDiagBudget; // the same cross-check for the stock ghost (other Length Quantize values)
 
@@ -636,12 +643,15 @@ inline bool viewerToolInserts(cb::Viewer* viewer, bool altHeld)
     return tool && toolInsertsOnClick(me::isDrawTool(tool), me::isSelectTool(tool), altHeld);
 }
 
-void ghostInvalidate(cb::Viewer* viewer, const std::vector<GhostNoteModel>& notes)
+// locked: the ghost carries the pitch lock mark; every place it may take is repainted, so the clip of that paint tells which
+// of them is visible.
+void ghostInvalidate(cb::Viewer* viewer, const std::vector<GhostNoteModel>& notes, bool locked)
 {
     std::vector<PxRect> rc;
     if (!viewer || !me::noteRects(viewer, notes, rc)) return;
     PxRect u = rc[0];
     for (size_t i = 1; i < rc.size(); ++i) u = unionRect(u, rc[i]);
+    for (int spot = 0; locked && spot < kLockSpots; ++spot) u = unionRect(u, lockChip(rc[0], spot));
     u = inflateRect(u, kGhostInvalidatePad);
     me::invalidate(viewer, u);
 }
@@ -653,17 +663,19 @@ void ghostForget()
     g_ghost.viewer  = nullptr;
     g_ghost.key     = GhostKey{};
     g_ghost.notes.clear();
+    g_ghost.lockSpot = -1;
 }
 
 void ghostHide(const char* why)
 {
     if (!g_ghost.visible) return;
     cb::Viewer* viewer = g_ghost.viewer;
+    const bool locked = g_ghost.key.pitchLock;
     std::vector<GhostNoteModel> old;
     old.swap(g_ghost.notes);
     ghostForget(); // state first: the repaint requested below must see no ghost
-    if (viewer) ghostInvalidate(viewer, old);
-    g_H->log(g_H, CU_LOG_INFO, "ghost hidden: %s", why);
+    if (viewer) ghostInvalidate(viewer, old, locked);
+    g_H->log(g_H, CU_LOG_DEBUG, "ghost hidden: %s", why); // every hover change: only with the log level "debug"
 }
 
 // Start-up proof for the velocity hook: the toolbar Insert Velocity box exists and is the Binding::IntValue it must be.
@@ -704,6 +716,7 @@ void ghostSelfCheck()
 struct DeferredInvalidate {
     cb::Viewer*                 viewer = nullptr;
     std::vector<GhostNoteModel> notes;
+    bool                        locked = false;
 };
 DeferredInvalidate g_deferredInv;
 
@@ -713,7 +726,7 @@ void __cdecl runDeferredInvalidate(void*)
     std::vector<GhostNoteModel> notes;
     notes.swap(g_deferredInv.notes);
     g_deferredInv.viewer = nullptr;
-    if (viewer && g_active.load(std::memory_order_acquire) && onUiThread()) ghostInvalidate(viewer, notes);
+    if (viewer && g_active.load(std::memory_order_acquire) && onUiThread()) ghostInvalidate(viewer, notes, g_deferredInv.locked);
 }
 
 void ghostDropFromPaint(const char* why)
@@ -721,8 +734,9 @@ void ghostDropFromPaint(const char* why)
     if (!g_ghost.visible) return;
     g_deferredInv.viewer = g_ghost.viewer;
     g_deferredInv.notes.swap(g_ghost.notes);
+    g_deferredInv.locked = g_ghost.key.pitchLock;
     ghostForget();
-    g_H->log(g_H, CU_LOG_INFO, "ghost hidden: %s", why);
+    g_H->log(g_H, CU_LOG_DEBUG, "ghost hidden: %s", why); // every hover change: only with the log level "debug"
     if (g_H->postToUi) g_H->postToUi(g_H, &runDeferredInvalidate, nullptr);
 }
 
@@ -733,6 +747,19 @@ void ghostBreak(const char* what, bool fromPaint = false)
              static_cast<unsigned long>(cb::lastFault()), what);
     if (fromPaint) ghostDropFromPaint("exception in a Cubase call");
     else           ghostHide("exception in a Cubase call");
+}
+
+// Text problems cost the text only: the ghost, and the lock mark on it, go on.
+void namesBreak(const char* what)
+{
+    if (g_namesOff) return;
+    g_namesOff = true;
+    if (cb::lastFault()) {
+        g_H->log(g_H, CU_LOG_ERROR, "ghost note names off for this session: exception 0x%08lX in %s",
+                 static_cast<unsigned long>(cb::lastFault()), what);
+    } else {
+        g_H->log(g_H, CU_LOG_WARN, "ghost note names off for this session: %s unavailable", what);
+    }
 }
 
 // Builds the ghost notes for a Draw click at (snapped, displayedPitch). False when nothing would be
@@ -800,7 +827,12 @@ bool buildGhostModel(cb::Viewer* viewer, cb::EditCtx* ctx, const TemplateState& 
             return false;
         }
         std::memcpy(m.body, probe.color, sizeof m.body);
-        out.push_back(m);
+        if (!g_namesOff) {
+            char16_t name[me::kNoteNameChars];
+            if (me::noteName(probe, name)) m.name = name;
+            else                           namesBreak("the note label");
+        }
+        out.push_back(std::move(m));
     }
     return !out.empty();
 }
@@ -815,6 +847,7 @@ void ghostOnMove(cb::Viewer* viewer, const int32_t* pt)
     g_hoverPt[0]  = pt[0];
     g_hoverPt[1]  = pt[1];
     GetCursorPos(&g_hoverScreen);
+    g_pressViewer = nullptr;
     // Settings are read whatever Length Quantize is selected (liveSettings: a file read at most every 250 ms).
     const bool cuantifyOn = viewerSnapIsCuantify(viewer);
     const int32_t snapIdx = mi::viewerSnapIndex(viewer);
@@ -888,15 +921,17 @@ void ghostOnMove(cb::Viewer* viewer, const int32_t* pt)
     }
     std::vector<GhostNoteModel> old;
     old.swap(g_ghost.notes);
+    const bool oldLocked = g_ghost.key.pitchLock;
     g_ghost.viewer  = viewer;
     g_ghost.key     = key;
     g_ghost.notes   = std::move(model);
     g_ghost.visible = true;
-    if (!old.empty()) ghostInvalidate(viewer, old);
-    ghostInvalidate(viewer, g_ghost.notes);
+    g_ghost.lockSpot = -1;
+    if (!old.empty()) ghostInvalidate(viewer, old, oldLocked);
+    ghostInvalidate(viewer, g_ghost.notes, key.pitchLock);
 
     if (!wasVisible) {
-        g_H->log(g_H, CU_LOG_INFO,
+        g_H->log(g_H, CU_LOG_DEBUG,
                  "ghost shown: %zu note(s) at project time %.3f, row %d (stored pitch %d%s), %s, velocity from %s (toolbar %d), %zu part(s), Length Quantize %d%s",
                  g_ghost.notes.size(), snapped, displayed, storedAnchor, key.pitchLock ? ", pitch lock" : "",
                  tpl.isGroup() ? "group template" : (tpl.hasValue() ? "single template" : "no template (stock length)"),
@@ -930,6 +965,33 @@ void ghostOnMove(cb::Viewer* viewer, const int32_t* pt)
     }
 }
 
+constexpr uint16_t kOpaque16 = 0xFFFF;
+// The names of the ghost notes: white with a soft dark edge. Cubase picks black or white by the opaque note colour; the ghost's
+// body is mostly the editor background (58 %), so on Cubase's dark rows even a pale note colour stays too dark for black text.
+// The edge keeps the white readable where the user made the background light.
+constexpr uint16_t kNameInk16[4]  = { kOpaque16, kOpaque16, kOpaque16, kOpaque16 };
+constexpr uint16_t kNameEdge16[4] = { 0, 0, 0, 0x6000 };
+// The edge is four of the five text draws of a name: larger groups go without it, or one repaint takes longer than a frame.
+constexpr size_t   kNameEdgeMaxNotes = 32;
+
+// The padlock beside the anchor: the square in the opaque note colour with the note's black border, the lock in the colour
+// Cubase would write on it.
+void paintLockMark(const paint::Pass& pass, const LockMark& mark, const uint16_t body[4])
+{
+    const uint16_t fill[4]   = { body[0], body[1], body[2], kOpaque16 };
+    const uint16_t border[4] = { 0, 0, 0, kOpaque16 };
+    const uint16_t c         = blackTextOn(body) ? 0 : kOpaque16;
+    const uint16_t ink[4]    = { c, c, c, kOpaque16 };
+    const int32_t  chip[4]   = { mark.chip.l, mark.chip.t, mark.chip.r, mark.chip.b };
+    paint::fillRect(pass, chip, fill);
+    const PxRect parts[] = { mark.body, mark.bow[0], mark.bow[1], mark.bow[2] };
+    for (const PxRect& r : parts) {
+        const int32_t rect[4] = { r.l, r.t, r.r, r.b };
+        paint::fillRect(pass, rect, ink);
+    }
+    paint::frameRectClipped(pass, chip, chip, border, kGhostBorderWidthPx);
+}
+
 // Paint: after Cubase drew the real notes, before the playhead and part borders (drawForeground).
 void paintGhostImpl(cb::Viewer* viewer, cb::PortDevice* port, const int32_t* dirty)
 {
@@ -943,6 +1005,10 @@ void paintGhostImpl(cb::Viewer* viewer, cb::PortDevice* port, const int32_t* dir
         return; // not rectangular notes: Cubase paints those through a shape path; no home-made look
     }
 
+    const uint16_t* edge = g_ghost.notes.size() <= kNameEdgeMaxNotes ? kNameEdge16 : nullptr;
+    paint::NoteFont font;
+    if (!g_namesOff && me::notesAreNamed(viewer) && !paint::openNoteFont(font)) namesBreak("the note name font");
+
     for (size_t i = 0; i < rc.size() && i < g_ghost.notes.size(); ++i) {
         if (!rectsIntersect(rc[i], dirtyR, kGhostDirtyPad)) continue;
         int32_t rect[4] = { rc[i].l, rc[i].t, rc[i].r, rc[i].b };
@@ -951,12 +1017,111 @@ void paintGhostImpl(cb::Viewer* viewer, cb::PortDevice* port, const int32_t* dir
         uint16_t fill[4] = { m.body[0], m.body[1], m.body[2], kGhostFillAlpha16 };
         paint::fillRect(pass, rect, fill);
 
+        // The name between fill and border, as Cubase paints it, at the size it needs on a real note.
+        if (!g_namesOff && !m.name.empty() && noteNameShown(rc[i], font.size)) {
+            if (!paint::drawNoteText(pass, font, m.name.c_str(), rc[i], kNameInk16, edge)) namesBreak("the note name painting");
+        }
+
         // Border exactly as Cubase's own rectangular note border: clip to the note, widen the frame by 5 px each side
         // when the note is under 3 px wide, 1 px pen, frame, restore clip.
         const PxRect fr = ghostBorderFrame(rc[i]);
         int32_t frame[4] = { fr.l, fr.t, fr.r, fr.b };
         uint16_t border[4] = { 0, 0, 0, kGhostBorderAlpha16 }; // unselected active note border: palette colour 0 = black
         paint::frameRectClipped(pass, rect, frame, border, kGhostBorderWidthPx);
+    }
+    if (!paint::closeNoteFont(font)) namesBreak("the note name font");
+
+    if (g_ghost.key.pitchLock) {
+        if (g_ghost.lockSpot < 0) g_ghost.lockSpot = lockSpot(rc, paint::currentClip(pass));
+        const LockMark mark = lockMark(lockChip(rc[0], std::max(g_ghost.lockSpot, 0)));
+        if (rectsIntersect(mark.chip, dirtyR, kGhostDirtyPad)) paintLockMark(pass, mark, g_ghost.notes[0].body);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// The short reason at the pointer when the pitch lock could not be turned on: a line in the tooltip colours, painted in the
+// Key Editor with the note name font; it goes by itself, on a click and on the next toggle.
+// ---------------------------------------------------------------------------
+constexpr UINT     kHintMs         = 3000;
+constexpr uint16_t kHintFill16[4]  = { 0xFFFF, 0xFFFF, 0xE1E1, kOpaque16 };  // #FFFFE1
+constexpr uint16_t kHintInk16[4]   = { 0, 0, 0, kOpaque16 };
+
+struct HintState {
+    cb::Viewer*     viewer = nullptr;  // null = no hint; the dtor hook drops it
+    const char16_t* text   = nullptr;  // a literal of pitchLockRefusalHint
+    int32_t         pt[2]  = { 0, 0 };
+    int32_t         width  = 0;        // of the text
+    PxRect          area;              // hintArea: what is repainted
+    PxRect          box;               // hintBox, set by the first paint
+    bool            placed = false;
+    UINT_PTR        timer  = 0;
+};
+HintState g_hint;
+
+// Drops the hint without touching the viewer (viewer is being destroyed, or the mod shuts down).
+void hintForget()
+{
+    if (g_hint.timer) KillTimer(nullptr, g_hint.timer);
+    g_hint = HintState{};
+}
+
+void hintHide()
+{
+    cb::Viewer* viewer = g_hint.viewer;
+    const PxRect area = g_hint.area;
+    hintForget();
+    if (viewer) me::invalidate(viewer, area);
+}
+
+void CALLBACK onHintTimer(HWND, UINT, UINT_PTR, DWORD) { hintHide(); }
+
+void hintShow(cb::Viewer* viewer, const int32_t pt[2], const char16_t* text)
+{
+    hintHide();
+    if (g_namesOff) return;
+    paint::NoteFont font;
+    if (!paint::openNoteFont(font)) { namesBreak("the note name font"); return; }
+    const float size = font.size;
+    const int32_t width = paint::textWidth(font, text);
+    if (width < 0) namesBreak("the text measurement");
+    if (!paint::closeNoteFont(font)) namesBreak("the note name font");
+    if (g_namesOff) return;
+
+    g_hint.timer = SetTimer(nullptr, 0, kHintMs, &onHintTimer);
+    if (!g_hint.timer) return;                                    // it could not go by itself
+    g_hint.viewer = viewer;
+    g_hint.text   = text;
+    g_hint.pt[0]  = pt[0];
+    g_hint.pt[1]  = pt[1];
+    g_hint.width  = width;
+    g_hint.area   = hintArea(pt[0], pt[1], width, size);
+    me::invalidate(viewer, g_hint.area);
+}
+
+void paintHintImpl(cb::PortDevice* port, const int32_t* dirty)
+{
+    if (g_namesOff || !rectsIntersect(g_hint.area, PxRect{ dirty[0], dirty[1], dirty[2], dirty[3] }, kGhostDirtyPad)) return;
+    paint::Pass pass;
+    paint::NoteFont font;
+    if (!paint::begin(port, pass)) return;
+    if (!paint::openNoteFont(font)) { namesBreak("the note name font"); return; }
+    if (!g_hint.placed) {
+        g_hint.box    = hintBox(g_hint.pt[0], g_hint.pt[1], g_hint.width, font.size, paint::currentClip(pass));
+        g_hint.placed = true;
+    }
+    const int32_t rect[4] = { g_hint.box.l, g_hint.box.t, g_hint.box.r, g_hint.box.b };
+    paint::fillRect(pass, rect, kHintFill16);
+    if (!paint::drawNoteText(pass, font, g_hint.text, g_hint.box, kHintInk16)) namesBreak("the hint painting");
+    if (!paint::closeNoteFont(font)) namesBreak("the note name font");
+}
+
+bool paintHintSeh(cb::PortDevice* port, const int32_t* dirty)
+{
+    __try {
+        paintHintImpl(port, dirty);
+        return true;
+    } __except (cb::recordFault(GetExceptionCode()), EXCEPTION_EXECUTE_HANDLER) {
+        return false;
     }
 }
 
@@ -2078,6 +2243,7 @@ uint8_t onMouseLeave(cb::Viewer* viewer, cb::Object* arg)
     // Cubase's onMouseLeave takes a second argument (forwarded to the tool's leave handler) and returns true.
     uint8_t r = me::original::mouseLeave(viewer, arg);
     if (viewer && viewer == g_hoverViewer) g_hoverViewer = nullptr;
+    if (viewer && viewer == g_pressViewer) g_pressViewer = nullptr;
     if (g_active.load(std::memory_order_acquire) && viewer && viewer == g_ghost.viewer) ghostHide("mouse left the editor");
     return r;
 }
@@ -2088,6 +2254,14 @@ uint8_t onMouseDown(cb::Viewer* viewer, const int32_t* ptXY)
     if (viewer && viewer == g_hoverViewer) g_hoverViewer = nullptr; // the gesture is modal: the pointer position is stale after it
     if (!g_active.load(std::memory_order_acquire)) return me::original::mouseDown(viewer, ptXY);
     if (viewer && viewer == g_ghost.viewer) ghostHide("mouse down");
+    if (g_hint.viewer) hintHide();
+    g_pressViewer = nullptr;
+    if (viewer && ptXY && me::isKeyEditor(viewer)) {
+        g_pressViewer = viewer;
+        g_pressPt[0]  = ptXY[0];
+        g_pressPt[1]  = ptXY[1];
+        GetCursorPos(&g_pressScreen);
+    }
     DepthGuard dg(g_inMouseDown);
     return me::original::mouseDown(viewer, ptXY);
 }
@@ -2115,15 +2289,15 @@ void onSetTool(cb::Object* view, cb::Tool* tool)
 void* onViewerDtor(cb::Viewer* viewer, uint32_t flags)
 {
     if (viewer && viewer == g_hoverViewer) g_hoverViewer = nullptr;
+    if (viewer && viewer == g_pressViewer) g_pressViewer = nullptr;
     if (viewer && viewer == g_ghost.viewer) ghostForget();
+    if (viewer && viewer == g_hint.viewer) hintForget();
     if (viewer && viewer == g_deferredInv.viewer) { g_deferredInv.viewer = nullptr; g_deferredInv.notes.clear(); }
     return me::original::viewerDtor(viewer, flags);
 }
 
-// 42. PKeyEditViewer::drawEvents: runs after the real notes, before the playhead / part borders
-void onDrawEvents(cb::Viewer* viewer, cb::PortDevice* portDevice, const int32_t* dirtyRect)
+void drawGhostPass(cb::Viewer* viewer, cb::PortDevice* portDevice, const int32_t* dirtyRect)
 {
-    me::original::drawEvents(viewer, portDevice, dirtyRect);
     if (!g_ghost.visible || viewer != g_ghost.viewer || !portDevice || !dirtyRect ||
         g_ghostBroken || !g_active.load(std::memory_order_acquire) || !onUiThread()) {
         return;
@@ -2137,6 +2311,17 @@ void onDrawEvents(cb::Viewer* viewer, cb::PortDevice* portDevice, const int32_t*
     // Select tool: Alt gone (key-up lost, Alt+Tab) -> a click would not insert any more: drop the ghost, not just skip it.
     if (!viewerToolInserts(viewer, altKeyDown())) { ghostDropFromPaint("a click would not insert (tool / Alt) at paint time"); return; }
     if (!paintGhostSeh(viewer, portDevice, dirtyRect)) ghostBreak("ghost painting", /*fromPaint=*/true);
+}
+
+// 42. PKeyEditViewer::drawEvents: runs after the real notes, before the playhead / part borders
+void onDrawEvents(cb::Viewer* viewer, cb::PortDevice* portDevice, const int32_t* dirtyRect)
+{
+    me::original::drawEvents(viewer, portDevice, dirtyRect);
+    drawGhostPass(viewer, portDevice, dirtyRect);
+    if (g_hint.viewer && viewer == g_hint.viewer && portDevice && dirtyRect && g_active.load(std::memory_order_acquire) &&
+        onUiThread() && !paintHintSeh(portDevice, dirtyRect)) {
+        namesBreak("the hint painting");                          // the box is not painted again; its timer clears the state
+    }
 }
 
 // 43. Binding::IntValue::setInt: the single write path of the toolbar Insert Velocity box. Shared with
@@ -2190,11 +2375,29 @@ void ghostFollowModifier(const int16_t* keyEvent)
     ghostReevaluateAtPointer();
 }
 
+// The Key Editor the pointer is over and the pointer there: the fresh hover, or the last click while the cursor has not moved
+// since (a click ends the hover). Null = not over a Key Editor.
+cb::Viewer* editorUnderPointer(int32_t (&pt)[2])
+{
+    if (cb::Viewer* hovered = freshHoverViewer()) {
+        pt[0] = g_hoverPt[0];
+        pt[1] = g_hoverPt[1];
+        return hovered;
+    }
+    POINT cur{};
+    const bool got = GetCursorPos(&cur) != 0;
+    if (!hoverStillFresh(g_pressViewer != nullptr, got, cur.x, cur.y, g_pressScreen.x, g_pressScreen.y)) return nullptr;
+    pt[0] = g_pressPt[0];
+    pt[1] = g_pressPt[1];
+    return g_pressViewer;
+}
+
 // The "Toggle pitch lock" key command (mod.json `commands`, bound by the user in Cubase's Key Commands). Turning it on needs
 // Cuantify as Length Quantize (the Key Editor under the pointer, if the hover is fresh; without one, the global value) and a template anchor
-// pitch; turning it off always works. Every toggle logs one line.
+// pitch; turning it off always works. Every toggle logs one line; a refused one also shows its reason at the pointer.
 void togglePitchLock()
 {
+    if (g_hint.viewer) hintHide();
     if (g_pitchLockOn) {
         pitchLockOff("key command");
         ghostReevaluateAtPointer();
@@ -2208,7 +2411,11 @@ void togglePitchLock()
         cuantify = mi::snapValue(ls) == kCuantifySnapIndex;
     }
     if (cuantify) refreshAnchorPitchFromViewer(editor);
-    switch (decidePitchLockToggle(false, cuantify, g_template.hasAnchorPitch())) {
+    const PitchLockToggle verdict = decidePitchLockToggle(false, cuantify, g_template.hasAnchorPitch());
+    int32_t pt[2] = { 0, 0 };
+    cb::Viewer* pointed = editorUnderPointer(pt);
+    if (const char16_t* why = pitchLockRefusalHint(verdict, pointed != nullptr, refreshAndGetZhUi())) hintShow(pointed, pt, why);
+    switch (verdict) {
     case PitchLockToggle::NotCuantify:
         g_H->log(g_H, CU_LOG_INFO, "pitch lock: not turned on (Length Quantize is not Cuantify)");
         return;
@@ -2280,6 +2487,7 @@ void deactivate()
     }
 
     ghostForget();
+    hintForget();
     g_selSuppressor.clear();
     g_lastCapturedIds.clear();
     g_lastGroupSnapshot.clear();

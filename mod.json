@@ -1,7 +1,7 @@
 {
   "id": "cuantify",
   "name": "Cuantify",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "repo": "Cubays/cubays-cuantify",
   "minCubays": "1.2.0",
   "author": "Cubays",
@@ -52,7 +52,7 @@
       "type": "bool",
       "label": { "en": "Double-click inserts follow Cuantify", "zh": "双击插入音符也跟随 Cuantify" },
       "hint": { "en": "Off: double-clicking an empty spot with the Select tool inserts a plain note (Quantize Link length, toolbar velocity). On: it uses the template like a Draw click.", "zh": "关闭后，用选择工具双击空白处插入普通音符（Quantize Link 长度、工具栏力度）；开启时与绘制点击一样使用模板。" },
-      "default": true
+      "default": false
     },
     {
       "key": "dragThresholdPx",

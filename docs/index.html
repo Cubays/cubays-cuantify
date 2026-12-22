@@ -164,7 +164,7 @@ footer p{max-width:80ch}
 
 <header class="top">
   <div class="wrap">
-    <a class="brand" href="#top">Cuantify</a><span class="ver">1.2.0</span>
+    <a class="brand" href="#top">Cuantify</a><span class="ver">1.2.1</span>
     <span class="spacer"></span>
     <a class="toplink hide-s" href="https://github.com/Cubays/cubays-cuantify#readme">README</a>
   </div>
@@ -242,11 +242,11 @@ footer p{max-width:80ch}
         <div class="gesture-text" data-for="copy">
           <h3>Copy a note</h3>
           <p>Select, resize or set the velocity of one note. Click empty space with the Draw tool: the new note has the same length and velocity.</p>
-          <div class="chips"><span class="chip key">Draw tool</span><span class="chip key">click</span><span class="chip">Alt + Select tool</span><span class="chip">double-click</span></div>
+          <div class="chips"><span class="chip key">Draw tool</span><span class="chip key">click</span><span class="chip">Alt + Select tool</span></div>
         </div>
         <div class="gesture-text" data-for="ghost" hidden>
           <h3>See it first</h3>
-          <p>A translucent ghost shows what a click would insert, at the snapped start and the pitch under the pointer, in Cubase's own note colour.</p>
+          <p>A translucent ghost shows what a click would insert, at the snapped start and the pitch under the pointer, in Cubase's own note colour, with the note name Cubase would write on it.</p>
           <div class="chips"><span class="chip key">Draw tool</span><span class="chip key">hover</span><span class="chip">Key Editor · In-Place Editor</span></div>
         </div>
         <div class="gesture-text" data-for="group" hidden>
@@ -320,7 +320,7 @@ footer p{max-width:80ch}
           </div>
         </figure>
         <h3>7 · Lock the pitch</h3>
-        <p>Bind a key to <span class="path">Cuantify - Toggle pitch lock</span> (Settings &gt; Key Commands, category Cubays; no default key). While it is on, new notes land on the pitch you last touched; time still follows the pointer.</p>
+        <p>Bind a key to <span class="path">Cuantify - Toggle pitch lock</span> (Settings &gt; Key Commands, category Cubays; no default key). While it is on, new notes land on the pitch you last touched and the ghost carries a small padlock; time still follows the pointer.</p>
         <div class="chips"><span class="chip key">your key</span><span class="chip key">press again to unlock</span></div>
       </div>
     </div>
@@ -340,7 +340,7 @@ footer p{max-width:80ch}
         <tr><td>Hover ghost preview</td><td class="def">on</td><td>The ghost. It is the master switch for every ghost.</td></tr>
         <tr><td>Multi-select sets template</td><td class="def">on</td><td>Selecting two or more notes makes a stampable group.</td></tr>
         <tr><td>Ghost for other values</td><td class="def">on</td><td>Also shows a one-note ghost for any other Length Quantize value.</td></tr>
-        <tr><td>Double-click follows Cuantify</td><td class="def">on</td><td>A double-click insert with the Select tool behaves like a Draw click. Off: plain Cubase.</td></tr>
+        <tr><td>Double-click follows Cuantify</td><td class="def">off</td><td>On: a double-click insert with the Select tool behaves like a Draw click. Off: plain Cubase.</td></tr>
         <tr><td>Draw drag threshold (px)</td><td class="def">4</td><td>Horizontal dead zone before a drag changes the length. 0 to 16; 0 turns it off.</td></tr>
       </tbody>
     </table>

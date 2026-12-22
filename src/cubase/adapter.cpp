@@ -80,11 +80,20 @@ const SymSlot kCalledSyms[] = {
     { "GTK::PortDevice::getClip",                  &g_sym.getClip },
     { "GTK::PortDevice::setClip",                  &g_sym.setClip },
     { "gTransposeDisplayFlag",                     &g_sym.transposeFlag },
+    { "KeyAndDrumViewerEventImage::noteLabel",     &g_sym.noteLabel },
+    { "FString::dtor",                             &g_sym.stringDtor },
+    { "gFontManager",                              &g_sym.fontManager },
+    { "UFont::ctor",                               &g_sym.ufontCtor },
+    { "DrawDevice::destroyFont",                   &g_sym.destroyFont },
+    { "UColorObj::dtor",                           &g_sym.ucolorObjDtor },
+    { "DrawDevice::setFont",                       &g_sym.setFont },
+    { "DrawDevice::drawText",                      &g_sym.drawText },
+    { "DrawDevice::measureText",                   &g_sym.measureText },
 };
 
 bool isSymbol(const Touchpoint& t) { return t.kind == Kind::Hook || t.kind == Kind::Call || t.kind == Kind::Global; }
 
-// 1. Every symbol row resolves (the missing ones are listed in table order).
+// 1. Every symbol row resolves, by map name or by its pattern (the missing ones are listed in table order).
 bool resolveSymbols()
 {
     size_t total = 0, resolvedCount = 0;
@@ -93,7 +102,11 @@ bool resolveSymbols()
         const Touchpoint& t = kTouchpoints[i];
         if (!isSymbol(t)) continue;
         ++total;
-        if (g_host->resolve(t.name) != nullptr) {
+        void* address = t.check == Check::Pattern ? g_host->findPattern(t.sig) : g_host->resolve(t.name);
+        for (const SymSlot& s : kCalledSyms) {
+            if (std::strcmp(s.name, t.name) == 0) *s.slot = address;
+        }
+        if (address) {
             ++resolvedCount;
         } else {
             if (!missing.empty()) missing += ", ";
@@ -106,7 +119,6 @@ bool resolveSymbols()
         return false;
     }
     g_host->log(g_host, CU_LOG_INFO, "symbols resolved: %zu/%zu", resolvedCount, total);
-    for (const SymSlot& s : kCalledSyms) *s.slot = g_host->resolve(s.name);
     return true;
 }
 
@@ -263,7 +275,7 @@ bool init(const CuHost* host)
                   host->hostVersion ? host->hostVersion : "(unknown)", kVerifiedBuild);
         return false;
     }
-    if (!host->resolve || !host->vtable || !host->hookSymbol) {
+    if (!host->resolve || !host->vtable || !host->findPattern || !host->hookSymbol) {
         host->log(host, CU_LOG_ERROR, "inactive: layer-3 internals API unavailable");
         return false;
     }

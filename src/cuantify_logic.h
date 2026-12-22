@@ -47,7 +47,7 @@ struct Settings {
     bool           ghost           = true;
     int32_t        dragThresholdPx = kDefaultDragThreshPx;
     bool           groupTemplate   = true;
-    bool           doubleClickFollows = true; // a Select-tool double-click insert follows Cuantify (off = stock insert)
+    bool           doubleClickFollows = false; // a Select-tool double-click insert follows Cuantify (off = stock insert)
     bool           ghostOtherValues   = true; // the hover ghost also shows for every other Length Quantize value
     bool           selected        = false; // managed by the mod itself, not a user setting
 };
@@ -360,6 +360,15 @@ bool extraLengthNeedsUpdate(double targetPartLen, double currentPartLen);
 // --- pitch lock key command ---
 enum class PitchLockToggle { TurnOff, NotCuantify, NoAnchorPitch, TurnOn };
 PitchLockToggle decidePitchLockToggle(bool lockOn, bool snapIsCuantify, bool hasAnchorPitch);
+// The short reason shown at the pointer when the lock could not be turned on. nullptr = nothing to show: the toggle worked, or
+// the pointer is not over a Key Editor (the log line is the only answer then).
+const char16_t* pitchLockRefusalHint(PitchLockToggle verdict, bool pointerOverKeyEditor, bool zh);
+// Where it goes: above the pointer, starting a little left of it; pushed inside the visible area, below the pointer when there
+// is no room above. The view's coordinates do not start at the visible edge, so hintArea (every place the box may take) is
+// repainted first and the clip of that paint tells what of it is visible.
+constexpr int32_t kHintGapPx = 8;
+PxRect hintArea(int32_t ptX, int32_t ptY, int32_t textWidth, float fontSize);
+PxRect hintBox(int32_t ptX, int32_t ptY, int32_t textWidth, float fontSize, const PxRect& visible);
 
 // --- toolbar Insert Velocity box ---
 // One log line per user edit that flipped the winner or changed the value.
@@ -539,7 +548,7 @@ extern const char* const kHoverNoTimeAtPointer;     // "no time at pointer"
 extern const char* const kHoverBeforeStart;         // "before project start"
 extern const char* const kHoverNoEditContext;       // "no edit context"
 extern const char* const kHoverNoStockLength;       // "no stock insert length (no active part, or another time base)"
-// A pointer position left of the project start has no time (NaN too); same for the snapped time.
+// A pointer position left of the project start has no time (NaN too); same for the snapped time. 0 is the first position.
 bool hoverTimeUsable(double time);
 // The hover seen again at a key press: the cursor must still sit where the last hover left it.
 bool hoverStillFresh(bool haveHover, bool gotCursor, int32_t curX, int32_t curY, int32_t savedX, int32_t savedY);
@@ -550,6 +559,35 @@ bool isAltKeyEvent(const int16_t* keyEvent);
 // widened by kThinNoteBorderPad on each side.
 constexpr int32_t kThinNoteBorderPad = 5;
 PxRect ghostBorderFrame(const PxRect& note);
+// The note name as KeyAndDrumViewerEventImage writes it on a note: only when the note is wider than kNoteNameMinWidth and the
+// row is higher than the font; the text starts kNoteNamePadLeft right of the note's left edge, vertically centred, and is cut
+// kNoteNameClipInset inside the note.
+constexpr int32_t kNoteNameMinWidth  = 4;
+constexpr int32_t kNoteNamePadLeft   = 4;
+constexpr int32_t kNoteNameClipInset = 1;
+bool   noteNameShown(const PxRect& note, float fontSize);
+PxRect noteNameRect(const PxRect& note);
+// What may be painted of it: the inset note cut to the clip already set; false when nothing is left.
+bool   noteNameClip(const PxRect& note, const PxRect& currentClip, PxRect& out);
+// Cubase's rule for text on a note colour (16 bit {r, g, b}): black above a luminance of 0.55, else white.
+bool   blackTextOn(const uint16_t rgb[3]);
+// Mark of the pitch lock: a padlock on a small square in the note colour, about as high as the row, beside the anchor's ghost:
+// never on a ghost note (the names stay free), next to the pointer whatever the note length. Left of the note; where the view
+// ends there, below it, above it, right of it (kLockSpots, in this order). The gap keeps it clear of Cubase's crosshair, which
+// stands on the note's start. The padlock is made of rectangles: a body and a bow of three bars.
+constexpr int32_t kLockChipMinPx = 11;
+constexpr int32_t kLockChipMaxPx = 17;
+constexpr int32_t kLockChipGapPx = 3;
+constexpr int     kLockSpots     = 4;
+struct LockMark {
+    PxRect chip;
+    PxRect body;
+    PxRect bow[3];     // left bar, right bar, top bar
+};
+PxRect lockChip(const PxRect& anchor, int spot);
+// The first spot wholly inside `visible` and on no ghost note (ghostNotes[0] = the anchor); -1 = none.
+int    lockSpot(const std::vector<PxRect>& ghostNotes, const PxRect& visible);
+LockMark lockMark(const PxRect& chip);
 // Our geometry of the anchor against Cubase's own getEventRect (diagnostic).
 bool ghostGeometryMatches(const PxRect& ours, const int32_t cubase[4]);
 

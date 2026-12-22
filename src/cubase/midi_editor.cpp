@@ -30,6 +30,8 @@ using TimePosCtorFn   = void*   (__fastcall*)(void* timePos);
 using TimePosDtorFn   = void    (__fastcall*)(void* timePos);
 using GetEventColorFn = const void* (__fastcall*)(void* viewer, void* note, void* editCtx);
 using NoteCtorFn      = void*   (__fastcall*)(void* mem, int32_t pitch, int32_t velocity);
+using NoteLabelFn     = void*   (__fastcall*)(void* image, void* outString, void* note, void* editCtx);
+using StringDtorFn    = void    (__fastcall*)(void* string);
 
 using MouseMoveFn  = uint8_t (__fastcall*)(void* viewer, const int32_t* ptXY);
 using MouseDownFn  = uint8_t (__fastcall*)(void* viewer, const int32_t* ptXY);
@@ -136,6 +138,27 @@ bool cubaseRectImpl(NoteProbe& p)
 {
     prepareScratchNote(p);
     return vcall<uint8_t>(raw(p.viewer), kVslotViewerGetEventRect, g_scratchNote, raw(p.ctx), static_cast<int32_t*>(p.rect)) != 0;
+}
+
+bool noteNameImpl(NoteProbe& p, char16_t (&out)[kNoteNameChars])
+{
+    void* image = field<void*>(raw(p.viewer), kOffViewerEventImage);
+    if (!image) return false;
+    prepareScratchNote(p);
+    alignas(16) unsigned char str[kStringBytes] = {};
+    reinterpret_cast<NoteLabelFn>(g_sym.noteLabel)(image, str, g_scratchNote, raw(p.ctx));
+
+    static int checked = 0; // the string's text slot: 0 = not yet, 1 = usable, -1 = not usable
+    if (checked == 0) {
+        const void* vt = *reinterpret_cast<const void* const*>(str);
+        checked = (vt && isExecutablePtr(reinterpret_cast<const void* const*>(vt)[kVslotStringText])) ? 1 : -1;
+    }
+    const char16_t* text = checked > 0 ? vcall<const char16_t*>(str, kVslotStringText) : nullptr;
+    size_t n = 0;
+    for (; text && text[n] && n + 1 < kNoteNameChars; ++n) out[n] = text[n];
+    out[n] = 0;
+    reinterpret_cast<StringDtorFn>(g_sym.stringDtor)(str);
+    return text != nullptr;
 }
 
 } // namespace
@@ -267,6 +290,12 @@ bool drawsRectangularNotes(Viewer* v)
     return image && field<uint32_t>(image, kOffEventImageStyle) < kEventImageRectStyles;
 }
 
+bool notesAreNamed(Viewer* v)
+{
+    void* image = field<void*>(viewerRaw(v), kOffViewerEventImage);
+    return image && field<uint32_t>(image, kOffEventImageStyle) == kEventImageNamedStyle;
+}
+
 // --- scratch note ---
 // The scratch note lives for the rest of the process (Cubase memory model: the note is ref-counted and
 // nothing ever references it, so there is nothing to release; the block is never freed).
@@ -316,6 +345,18 @@ bool noteColor(NoteProbe& p)
     __try {
         return noteColorImpl(p);
     } __except (g_lastFault = GetExceptionCode(), EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+bool noteName(NoteProbe& p, char16_t (&out)[kNoteNameChars])
+{
+    out[0] = 0;
+    g_lastFault = 0;
+    __try {
+        return noteNameImpl(p, out);
+    } __except (g_lastFault = GetExceptionCode(), EXCEPTION_EXECUTE_HANDLER) {
+        out[0] = 0;
         return false;
     }
 }

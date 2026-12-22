@@ -667,6 +667,51 @@ PitchLockToggle decidePitchLockToggle(bool lockOn, bool snapIsCuantify, bool has
     return PitchLockToggle::TurnOn;
 }
 
+const char16_t* pitchLockRefusalHint(PitchLockToggle verdict, bool pointerOverKeyEditor, bool zh)
+{
+    if (!pointerOverKeyEditor) return nullptr;
+    switch (verdict) {
+    case PitchLockToggle::NotCuantify:
+        return zh ? u"音高锁定未开启：长度量化不是 Cuantify" : u"Pitch lock stays off: Length Quantize is not Cuantify";
+    case PitchLockToggle::NoAnchorPitch:
+        return zh ? u"音高锁定未开启：还没有碰过音符" : u"Pitch lock stays off: no note touched yet";
+    case PitchLockToggle::TurnOn:
+    case PitchLockToggle::TurnOff:
+        break;
+    }
+    return nullptr;
+}
+
+namespace {
+
+int32_t hintWidth(int32_t textWidth)  { return std::max(1, textWidth) + 2 * kNoteNamePadLeft; }
+int32_t hintHeight(float fontSize)    { return static_cast<int32_t>(std::ceil(fontSize)) + 8; }
+
+} // namespace
+
+PxRect hintArea(int32_t ptX, int32_t ptY, int32_t textWidth, float fontSize)
+{
+    PxRect r;
+    r.l = ptX - kHintGapPx - hintWidth(textWidth);
+    r.r = ptX + kHintGapPx + hintWidth(textWidth);
+    r.t = ptY - kHintGapPx - hintHeight(fontSize);
+    r.b = ptY + 3 * kHintGapPx + hintHeight(fontSize);
+    return r;
+}
+
+PxRect hintBox(int32_t ptX, int32_t ptY, int32_t textWidth, float fontSize, const PxRect& visible)
+{
+    const int32_t w = hintWidth(textWidth);
+    const int32_t h = hintHeight(fontSize);
+    PxRect r;
+    r.l = std::max(visible.l, std::min(ptX - kHintGapPx, visible.r - w));    // too narrow a view: the start of the text shows
+    r.t = ptY - kHintGapPx - h;
+    if (r.t < visible.t) r.t = ptY + 3 * kHintGapPx;                         // clear of the cursor picture
+    r.r = r.l + w;
+    r.b = r.t + h;
+    return r;
+}
+
 bool toolbarEditIsLogged(bool winnerWasToolbar, int32_t newValue, int32_t lastValue)
 {
     return !winnerWasToolbar || newValue != lastValue;
@@ -679,7 +724,7 @@ Settings settingsFromTexts(const Settings& prev, const SettingTexts& t)
     next.ghost              = parseBoolSetting(t.ghost, true);
     next.dragThresholdPx    = parseThresholdSetting(t.dragThresholdPx, kDefaultDragThreshPx);
     next.groupTemplate      = parseBoolSetting(t.groupTemplate, true);
-    next.doubleClickFollows = parseBoolSetting(t.doubleClickFollows, true);
+    next.doubleClickFollows = parseBoolSetting(t.doubleClickFollows, false);
     next.ghostOtherValues   = parseBoolSetting(t.ghostOtherValues, true);
     return next;
 }
@@ -900,7 +945,7 @@ HoverVerdict hoverEarlyGate(bool ghostSetting, bool ghostOtherValues, bool snapI
 
 bool hoverTimeUsable(double time)
 {
-    return time > 0.0;
+    return time >= 0.0;
 }
 
 bool hoverStillFresh(bool haveHover, bool gotCursor, int32_t curX, int32_t curY, int32_t savedX, int32_t savedY)
@@ -921,6 +966,82 @@ PxRect ghostBorderFrame(const PxRect& note)
         f.r += kThinNoteBorderPad;
     }
     return f;
+}
+
+bool noteNameShown(const PxRect& note, float fontSize)
+{
+    return fontSize > 0.0f && note.r - note.l > kNoteNameMinWidth && fontSize < static_cast<float>(note.b - note.t);
+}
+
+PxRect noteNameRect(const PxRect& note)
+{
+    PxRect r = note;
+    r.l += kNoteNamePadLeft;
+    return r;
+}
+
+bool noteNameClip(const PxRect& note, const PxRect& currentClip, PxRect& out)
+{
+    const PxRect in = inflateRect(note, -kNoteNameClipInset);
+    out.l = std::max(in.l, currentClip.l);
+    out.t = std::max(in.t, currentClip.t);
+    out.r = std::min(in.r, currentClip.r);
+    out.b = std::min(in.b, currentClip.b);
+    return out.l < out.r && out.t < out.b;
+}
+
+bool blackTextOn(const uint16_t rgb[3])
+{
+    return (0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2]) / 65536.0 > 0.55;
+}
+
+PxRect lockChip(const PxRect& anchor, int spot)
+{
+    const int32_t rowH = anchor.b - anchor.t;
+    int32_t s = std::clamp(rowH, kLockChipMinPx, kLockChipMaxPx);
+    if ((s & 1) == 0) --s;                               // odd: the padlock is centred on a pixel column
+    PxRect c;
+    c.l = anchor.l + kLockChipGapPx;
+    c.t = anchor.t + (rowH - s) / 2;
+    switch (spot) {
+    case 1:  c.t = anchor.b + kLockChipGapPx;     break; // below
+    case 2:  c.t = anchor.t - kLockChipGapPx - s; break; // above
+    case 3:  c.l = anchor.r + kLockChipGapPx;     break; // right
+    default: c.l = anchor.l - kLockChipGapPx - s; break; // left
+    }
+    c.r = c.l + s;
+    c.b = c.t + s;
+    return c;
+}
+
+int lockSpot(const std::vector<PxRect>& ghostNotes, const PxRect& visible)
+{
+    for (int spot = 0; spot < kLockSpots && !ghostNotes.empty(); ++spot) {
+        const PxRect c = lockChip(ghostNotes[0], spot);
+        if (c.l < visible.l || c.t < visible.t || c.r > visible.r || c.b > visible.b) continue;
+        if (std::any_of(ghostNotes.begin(), ghostNotes.end(), [&](const PxRect& n) { return rectsIntersect(c, n, 0); })) continue;
+        return spot;
+    }
+    return -1;
+}
+
+LockMark lockMark(const PxRect& chip)
+{
+    LockMark m;
+    m.chip = chip;
+    const int32_t s = chip.r - chip.l;
+
+    // 2 px from the chip's edge: the 1 px border and a free pixel.
+    const int32_t g     = s - 4;                         // 7..13, odd
+    const int32_t l     = m.chip.l + 2;
+    const int32_t t     = m.chip.t + 2;
+    const int32_t bodyT = t + g / 2;
+    const int32_t bar   = g >= 11 ? 2 : 1;
+    m.body   = { l, bodyT, l + g, t + g };
+    m.bow[0] = { l + 1, t, l + 1 + bar, bodyT };
+    m.bow[1] = { l + g - 1 - bar, t, l + g - 1, bodyT };
+    m.bow[2] = { l + 1, t, l + g - 1, t + bar };
+    return m;
 }
 
 bool ghostGeometryMatches(const PxRect& ours, const int32_t cubase[4])

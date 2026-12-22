@@ -8,6 +8,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <string>
 #include <vector>
 #include "adapter.h"
 #include "../cuantify_logic.h"
@@ -43,11 +44,14 @@ struct GhostNote {
     double   projEnd      = 0.0;
     int32_t  displayPitch = 60;    // row the note is drawn in (stored pitch + transpose display offset)
     uint16_t body[4]      = { 0, 0, 0, 0 }; // Cubase's note colour {r, g, b, a}
+    std::u16string name;           // what Cubase would write on that note ("C4"); empty = none
 };
 // Pixel rectangle of every note at the viewer's current zoom / scroll; false without a time scale or notes.
 bool noteRects(Viewer* v, const std::vector<GhostNote>& notes, std::vector<PxRect>& out);
 // Cubase paints the viewer's notes as rectangles (not through a shape path).
 bool drawsRectangularNotes(Viewer* v);
+// Cubase writes the name on the viewer's notes (when they are large enough: noteNameShown).
+bool notesAreNamed(Viewer* v);
 
 // --- scratch note: one MMidiNote that is never inserted anywhere, used for colour and geometry probes ---
 // Built once (logged); lives for the rest of the process. False when allocation or construction failed (also later).
@@ -74,6 +78,10 @@ struct NoteProbe {
 };
 // Cubase's colour for that note in the viewer's Event Color mode (copied). False = no colour or a fault (lastFault).
 bool noteColor(NoteProbe& p);
+// Cubase's own label for that note (pitch name by the user's preferences, transposed display, chord track, drum map), given the
+// stored pitch; cut to kNoteNameChars. False = none or a fault (lastFault, 0 when nothing was raised).
+constexpr size_t kNoteNameChars = 64;
+bool noteName(NoteProbe& p, char16_t (&out)[kNoteNameChars]);
 // The rectangle Cubase itself gives that note (PKeyEditViewer::getEventRect). False = none or a fault (lastFault).
 bool cubaseNoteRect(NoteProbe& p);
 

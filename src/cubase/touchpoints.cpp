@@ -1,10 +1,11 @@
 // Cuantify's touchpoint table: one row per symbol, hook, RTTI name, class name, vtable slot, field offset, object layout,
 // Cubase constant and raw RVA the adapter uses (MODS.md "Rules for a mod's own internals" > Format; "Merge-ready
 // internals"). Names follow the core map (symbols.cpp): Class::method for symbols, Class.field for
-// offsets, Class.vslot.name for slots, Class.size for layouts. Symbol rows copy the core map's RVA and signature (all 68
-// are in the 1.2.0 map, so a fine split only references them); the other rows are new to the map and carry their check.
+// offsets, Class.vslot.name for slots, Class.size for layouts. Symbol rows copy the core map's RVA and signature (all are in
+// the 1.2.0 map but the one Check::Pattern row, so a fine split only references them); the other rows are new to the map and
+// carry their check.
 //
-// init() (adapter.cpp) walks this table before anything is installed: every symbol row must resolve, every RTTI row
+// init() (adapter.cpp) walks this table before anything is installed: every symbol row must resolve (a pattern row: match once), every RTTI row
 // must give a vtable whose checked slots are executable, every slot-symbol and slot-RVA row must match. Rows of the
 // other kinds hold for the pinned build only (Check::BuildPin; init() refuses any other build first) or are checked
 // where they are used.
@@ -24,6 +25,14 @@ constexpr Touchpoint SYM(const char* id, Kind k, const char* name, const char* c
 {
     return { id, k, name, 3, Check::Resolve, cat, user, rva, sig, adjust, dispAt, len, nullptr, 0, 0, nullptr, kB,
              "resolve(name) != null at start (the core map checks the signature)", note, kReason, nullptr };
+}
+
+// A function the core map does not have, found by its byte pattern (rva = where it was read, reference).
+constexpr Touchpoint PATTERN(const char* id, const char* name, const char* cat, const char* user, uint32_t rva, const char* sig,
+                             const char* note)
+{
+    return { id, Kind::Call, name, 4, Check::Pattern, cat, user, rva, sig, 0, 0, 0, nullptr, 0, 0, nullptr, kB,
+             "findPattern(sig) != null at start (one match in the image)", note, kReason, nullptr };
 }
 
 constexpr Touchpoint RTTI(const char* id, const char* name, const char* rtti, uint32_t sub, const char* cat,
@@ -296,10 +305,10 @@ const Touchpoint kTouchpoints[] = {
     SYM("QS5d", Kind::Call, "GTK::PortDevice::frameRect", "paint", "paint::frameRectClipped",
         0x38FC360, "4C 8B 41 A8 49 8B 40 08 49 83 C0 08 48 63 48 08 49 03 C8 48 8B 01 48 FF 60 28", 0, 0, 0,
         "map func; ghost border"),
-    SYM("QS5e", Kind::Call, "GTK::PortDevice::getClip", "paint", "paint::frameRectClipped",
+    SYM("QS5e", Kind::Call, "GTK::PortDevice::getClip", "paint", "paint::frameRectClipped, paint::drawNoteText, paint::currentClip",
         0x38FC3D0, "4C 8B 41 A8 49 8B 40 08 49 83 C0 08 48 63 48 08 49 03 C8 48 8B 01 48 FF A0 F0 00 00 00", 0, 0, 0,
         "map func; clip save"),
-    SYM("QS5f", Kind::Call, "GTK::PortDevice::setClip", "paint", "paint::frameRectClipped",
+    SYM("QS5f", Kind::Call, "GTK::PortDevice::setClip", "paint", "paint::frameRectClipped, paint::drawNoteText",
         0x38FC740, "48 8B C4 48 83 EC 38 0F 10 02 4C 8B D1 0F 11 40 E8 8B 50 F0 44 8B 40 EC 66 41 0F 7E C1 44 3B 49 C8 44 0F 4C 49 C8 44 3B", 0, 0, 0,
         "map func; clip set / restore"),
     SYM("QS7b", Kind::Global, "gTransposeDisplayFlag", "midi_editor", "me::transposeDisplayActive, me::transposeFlagForLog",
@@ -314,6 +323,33 @@ const Touchpoint kTouchpoints[] = {
     SYM("QH46", Kind::Hook, "GViewer::onKeyUp", "midi_editor", "me::Handlers::keyUp",
         0x3657410, "40 53 48 83 EC 30 66 83 3A 00 4C 8B C2", 0, 0, 0,
         "map func; Alt re-evaluates the ghost"),
+    PATTERN("QS8a", "KeyAndDrumViewerEventImage::noteLabel", "midi_editor", "me::noteName",
+        0x21315E0, "48 89 5C 24 08 48 89 74 24 18 48 89 54 24 10 55 57 41 54 41 56 41 57 48 8D 6C 24 C9 48 81 EC D0 00 00 00 4D 8B F1 49 8B F0 48 8B FA 4C 8B F9 C7 45 87 00 00 00 00 48 8B CA E8",
+        "FString* (image, FString* out (raw memory), MMidiNote*, MEditContext*): the whole label of a note; takes the stored pitch; its only caller is the label painter 0x2130220"),
+    SYM("QS8b", Kind::Call, "FString::dtor", "midi_editor", "me::noteName",
+        0x3B85B10, "48 89 4C 24 08 53 48 83 EC 20 48 8B D9 48 8D 05 ? ? ? ? 48 89 01 48 8B 49 08 48 85 C9 74 15 FF 15 ? ? ? ?", 0, 0, 0,
+        "map func; the label text, freed with Cubase's CRT"),
+    SYM("QS8c", Kind::Global, "gFontManager", "paint", "paint::openNoteFont",
+        0x597F6F8, "48 8B 0D ? ? ? ? 48 8B 01 BA 05 00 00 00 FF 90 E8 00 00 00 48 8B D0 48 8D 4D 40", 0, 3, 7,
+        "map global; UScheme*: the fonts of Cubase's skin"),
+    SYM("QS8d", Kind::Call, "UFont::ctor", "paint", "paint::openNoteFont",
+        0x35B1480, "48 89 4C 24 08 53 48 83 EC 20 48 8B D9 48 8D 05 ? ? ? ? 48 89 01 C7 41 08 01 00 00 00 48 8D 05 ? ? ? ? 48 89 01 48 83 C2 10", 0, 0, 0,
+        "map func; copy of the note-name font for one paint"),
+    SYM("QS8e", Kind::Call, "DrawDevice::destroyFont", "paint", "paint::closeNoteFont",
+        0x38FD310, "48 89 4C 24 08 53 48 83 EC 20 48 8B D9 48 8B 49 30 48 85 C9 74 0E 48 8B 01 FF 50 10 48 C7 43 30 00 00 00 00 48 8D 4B 18", 0, 0, 0,
+        "map func; (UFont + 0x10): releases the platform font and the face name"),
+    SYM("QS8f", Kind::Call, "UColorObj::dtor", "paint", "paint::closeNoteFont",
+        0x3B918B0, "48 8D 05 ? ? ? ? 48 89 01 C3 CC CC CC CC CC 4C 8B C9", 0, 0, 0,
+        "map func; base destructor of the font copy, after destroyFont"),
+    SYM("QS8g", Kind::Call, "DrawDevice::setFont", "paint", "paint::drawNoteText",
+        0x38FC7D0, "4C 8B 41 A8 49 8B 40 08 49 83 C0 08 48 63 48 08 49 03 C8 48 8B 01 48 FF A0 A8 00 00 00", 0, 0, 0,
+        "map func; (draw sub-object, UFont + 0x10)"),
+    SYM("QS8h", Kind::Call, "DrawDevice::drawText", "paint", "paint::drawNoteText",
+        0x38FC110, "4C 8B 51 A8 49 8B 42 08 49 83 C2 08 48 63 48 08 49 03 CA 4C 8B 11 49 FF A2 C0 00 00 00", 0, 0, 0,
+        "map func; (draw sub-object, const char16_t*, const int32 rect[4], uint32 align, int32 hPad)"),
+    SYM("QS8i", Kind::Call, "DrawDevice::measureText", "paint", "paint::textWidth",
+        0x38FD7B0, "48 89 5C 24 08 57 48 83 EC 20 48 8B DA 48 8B F9 E8 ? ? ? ? 48 85 C0 74 39", 0, 0, 0,
+        "map func; (UFont + 0x10, const char16_t*) -> width in px; box of the pitch lock hint"),
 
     // ===== RTTI vtables (rung 2), looked up at start =====
     RTTI("QV1a", "PLengthSnapValue.vtable",            kRttiLengthSnapValue, 0,     "midi_insert", "init (slot checks)", "Length Quantize value class"),
@@ -403,6 +439,8 @@ const Touchpoint kTouchpoints[] = {
     VSLOT("QV9o", "PMidiViewer.ctxList.vslot.count",   nullptr,              0, kVslotCtxListCount, nullptr, Check::FirstUse, "midi_editor", "me::contextCount", "first use: the slot must be executable, else one part is assumed (logged)", "embedded list at viewer + 0x140, no RTTI"),
     VSLOT("QV10a", "PhysicalDevice.vslot.setPen",      nullptr,              0, kVslotDevSetPen,   nullptr, Check::Unchecked, "paint", "paint::frameRectClipped", "not checked (virtual base, no RTTI lookup): the paint runs inside a fault guard that switches the ghost off", "as KeyAndDrumViewerEventImage::drawBorder 0x212FE00"),
     VSLOT("QV10b", "PhysicalDevice.vslot.setFillBrush", nullptr,             0, kVslotDevSetFillBrush, nullptr, Check::Unchecked, "paint", "paint::fillRect", "not checked (virtual base, no RTTI lookup): the paint runs inside a fault guard that switches the ghost off", "as KeyAndDrumViewerEventImage"),
+    VSLOT("QV12a", "FString.vslot.text",               nullptr,              0, kVslotStringText,  nullptr, Check::FirstUse, "midi_editor", "me::noteName", "first use: the slot of the label object must be executable, else the ghost has no names (logged)", "const char16_t* valid until the string is destroyed"),
+    VSLOT("QV12b", "UScheme.vslot.font",               nullptr,              0, kVslotSchemeFont,  nullptr, Check::FirstUse, "paint", "paint::openNoteFont", "first use: the slot must be executable, else the ghost has no names (logged)", "(int32 index) -> UFont*, borrowed; 0x35A72B0"),
     VSLOT("QV5j", "MEventInfoController.host.vslot.getTimeView", nullptr,    0, kVslotInfoHostGetView, nullptr, Check::Unchecked, "events", "ev::infoLineView", "not checked: the result goes through ev::midiViewerOf (isTypeOf) before use", "*(MEventInfoController + 0x48)::getTimeView()"),
 
     // ===== slot RVAs (rung 6: raw numbers read from the 16.0.10.208 PKeyEditViewer / MidiViewerAdapter vtables) =====
@@ -468,6 +506,9 @@ const Touchpoint kTouchpoints[] = {
     OFF("QO2i", "PMidiViewer.lengthSnap",           kOffViewerLengthSnap,    "midi_insert", "mi::viewerSnapIndex, mi::originalInsertLengthStock", "a PMidiLengthSnap whose value is the Length Quantize index", "PMidiViewer::getInsertLength 0x21DD880"),
     OFF("QO2j", "MEventViewer.eventImage",          kOffViewerEventImage,    "midi_editor", "me::drawsRectangularNotes", "KeyAndDrumViewerEventImage of the viewer", "MEventViewer::drawEvents"),
     OFF("QO2k", "KeyAndDrumViewerEventImage.noteStyle", kOffEventImageStyle, "midi_editor", "me::drawsRectangularNotes", "< 2 for rectangular notes (image vslot 97)", "KeyAndDrumViewerEventImage"),
+    OFF("QO12a", "UFont.drawFont",                  kOffUFontDrawFont,       "paint", "paint::openNoteFont, paint::closeNoteFont, paint::textWidth, paint::drawNoteText", "openNoteFont: the float there is a size between 1 and 200", "label painter 0x2130220: lea of font + 0x10; map DrawFont.size 0x00 inside it"),
+    OFF("QO12b", "UFont.ownColor",                  kOffUFontOwnColor,       "paint", "paint::drawNoteText", "set to 1 with the colour by the label painter", "label painter 0x2130220"),
+    OFF("QO12c", "UFont.color",                     kOffUFontColor,          "paint", "paint::drawNoteText", "GtkColor16 the text is drawn in", "label painter 0x2130220 copies image + 0xF0 there"),
     OFF("QO3a", "GTK::PortDevice.physical",         kOffPortDevPhysical,     "paint", "paint::begin", "a PhysicalDevice (virtual base at +8 + vbtable[2])", "KeyAndDrumViewerEventImage paint"),
     OFF("QO3b", "PhysicalDevice.vbtable",           kOffPhysVbtable,         "paint", "paint::begin", "vbtable pointer of the PhysicalDevice", "MSVC virtual base layout"),
     OFF("QO3c", "vbtable.virtualBase",              kOffVbtableBase,         "paint", "paint::begin", "entry 2 of the vbtable: offset of the virtual base", "MSVC virtual base layout"),
@@ -525,6 +566,8 @@ const Touchpoint kTouchpoints[] = {
     // ===== object layouts the mod builds or copies (rung 5) =====
     LAYOUT("QO1h", "PMidiLengthSnap.size",  sizeof(LocalStockLengthSnap), "midi_insert", "mi::originalInsertLengthStock, mi::originalResolveStock", "operator new(0x18) in PLengthSnapValue::ctor 0x227CC50", "[0] vptr, [8] refCount 1, [0x10] int16 value"),
     LAYOUT("QO3g", "MMidiNote.size",        kScratchNoteBytes, "midi_editor", "me::ensureScratchNote", "insertNote allocates 0x108", "MidiNoteInsertionManipulator::insertNote 0x214DCD0"),
+    LAYOUT("QO12d", "FString.size",         kStringBytes,      "midi_editor", "me::noteName", "the label function builds it in raw memory", "FString ctor 0x3B85AD0"),
+    LAYOUT("QO12e", "UFont.size",           kUFontBytes,       "paint", "paint::openNoteFont", "stack copy of the label painter", "UFont::ctor 0x35B1480"),
     LAYOUT("QO3h", "MTimePos.room",         kTimePosBytes,     "midi_editor", "me (MTimePos on the stack)", "Cubase uses 0x40-0x48; 0x60 leaves room", "MTimePos ctor"),
     LAYOUT("QO3i", "GTK::Brush.room",       kBrushBytes,       "paint", "paint::fillRect", "brush constructed on the stack, as the event image does", "KeyAndDrumViewerEventImage"),
     LAYOUT("QO3j", "GTK::Pen.room",         kPenBytes,         "paint", "paint::frameRectClipped", "pen constructed on the stack, as drawBorder does", "KeyAndDrumViewerEventImage::drawBorder 0x212FE00"),
@@ -549,6 +592,12 @@ const Touchpoint kTouchpoints[] = {
     VAL("QK1q", "PMidiViewer.audition.on",           1, 5, "midi_insert", "mi::audition", "on = 1, chord = 1, force = held ? 0 : 1", "Ctrl+click on a note"),
     VAL("QK1r", "GTK.pattern.solid",                 0, 5, "paint", "paint::fillRect, paint::frameRectClipped", "pattern 0 = solid (as the event image)", "KeyAndDrumViewerEventImage"),
     VAL("QK1s", "KeyAndDrumViewerEventImage.thinNotePad", kThinNoteBorderPad, 5, "midi_editor", "logic ghostBorderFrame", "frame widened by 5 px when the note is under 3 px", "drawBorder 0x212FE00"),
+    VAL("QK8a", "KeyAndDrumViewerEventImage.noteStyle.named", kEventImageNamedStyle, 5, "midi_editor", "me::notesAreNamed", "the label painter tests == 1; only the Drum Editor sets another style", "label painter 0x2130220"),
+    VAL("QK8b", "UScheme.font.noteName",             kNoteNameFontIndex, 5, "paint", "paint::openNoteFont", "the font index the label painter asks for", "label painter 0x2130220"),
+    VAL("QK8c", "DrawDevice.drawText.align.left",    kDrawTextLeft, 5, "paint", "paint::drawNoteText", "the label painter passes (1, 0): left, vertically centred", "label painter 0x2130220"),
+    VAL("QK8d", "KeyAndDrumViewerEventImage.name.minWidth", kNoteNameMinWidth, 5, "midi_editor", "logic noteNameShown", "a name needs a note wider than 4 px and a row higher than the font", "label painter 0x2130220"),
+    VAL("QK8e", "KeyAndDrumViewerEventImage.name.padLeft", kNoteNamePadLeft, 5, "midi_editor", "logic noteNameRect", "text at left + 4", "label painter 0x2130220"),
+    VAL("QK8f", "KeyAndDrumViewerEventImage.name.clipInset", kNoteNameClipInset, 5, "midi_editor", "logic noteNameClip", "text clipped 1 px inside the note", "label painter 0x2130220"),
     VAL("QK1t", "InsertGesture.mods.shift",          kModShift, 5, "midi_insert", "logic (gesture mods)", "1 = Shift", "onMove 0x214DEA0"),
     VAL("QK1u", "InsertGesture.mods.alt",            kModAlt, 5, "midi_insert", "logic pitchLockedGestureMods", "2 = Alt", "onMove 0x214DEA0"),
     VAL("QK1v", "PCurveTool.mode.paint",             kCurveToolModePaint, 5, "midi_insert", "logic curveToolModeIsPaint", "1 = Paint", "PKeyEditViewer::onPaintMove 0x23FA280"),

@@ -80,6 +80,15 @@ struct Resolved {
     void* getClip;            // GTK::PortDevice::getClip
     void* setClip;            // GTK::PortDevice::setClip
     void* transposeFlag;      // gTransposeDisplayFlag (bit 0)
+    void* noteLabel;          // KeyAndDrumViewerEventImage::noteLabel (pattern row)
+    void* stringDtor;         // FString::dtor
+    void* fontManager;        // gFontManager (UScheme* const*)
+    void* ufontCtor;          // UFont::ctor
+    void* destroyFont;        // DrawDevice::destroyFont
+    void* ucolorObjDtor;      // UColorObj::dtor
+    void* setFont;            // DrawDevice::setFont
+    void* drawText;           // DrawDevice::drawText
+    void* measureText;        // DrawDevice::measureText
 };
 extern Resolved g_sym;
 

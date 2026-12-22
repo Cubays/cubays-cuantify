@@ -6,8 +6,8 @@
 //
 // Symbol kind (func / call / global, the three kinds of the core map): the table has no kind column, so it comes from the core
 // map when a core source is given (coreMapPath, the core's symbols.cpp, set by CMakeLists.txt when the monorepo has it): the
-// entry is looked up by its quoted name after F( / C( / G( (func / call / global). All 68 symbols are core-map names, so every
-// kind in cubase.json is the core map's. Only a name that the core map does not have, and every name when there is no core
+// entry is looked up by its quoted name after F( / C( / G( (func / call / global). All symbols but the pattern row are core-map
+// names, so their kinds in cubase.json are the core map's. Only a name that the core map does not have, and every name when there is no core
 // source (the published mod repository), gets a guess from the table: a global row is "global", a signature that starts with
 // the call opcode ("E8 ") is "call", anything else "func". Without a core source the self-test does not compare the kinds.
 //

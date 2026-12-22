@@ -82,6 +82,10 @@ constexpr size_t kVslotDevSetFillBrush       = 19;   // +0x98  PhysicalDevice::s
 constexpr size_t kVslotViewerAudition        = 306;  // +0x990 PMidiViewer::audition(on, note, ctx, oneShotOrChord, force)
 constexpr size_t kVslotAdapterFeedbackOn     = 14;   // +0x70  MidiViewerAdapter: Acoustic Feedback switch (PMidiSetup "editFeedback" > 0)
 
+// 1.2.1 note names on the ghost
+constexpr size_t kVslotStringText            = 3;    // +0x18  FString: const char16_t* of its text
+constexpr size_t kVslotSchemeFont            = 29;   // +0xE8  UScheme::font(int32_t index) -> UFont* (borrowed)
+
 // PKeyEditViewer slots of the ghost hooks that are checked against their RVAs only (not called by slot).
 constexpr size_t kVslotViewerDtor            = 4;
 constexpr size_t kVslotViewerOnMouseDown     = 44;
@@ -112,6 +116,14 @@ constexpr size_t kOffPortDevDraw             = 0x88;  // GTK::PortDevice + 0x88 
 constexpr size_t kOffViewerEventImage        = 0x1A8; // MEventViewer -> KeyAndDrumViewerEventImage* (Cubase's own note painter)
 constexpr size_t kOffEventImageStyle         = 0x144; // KeyAndDrumViewerEventImage::noteStyle (uint32; < 2 = rectangular notes, vslot 97)
 constexpr uint32_t kEventImageRectStyles     = 2;     // noteStyle values below this draw rectangular notes
+constexpr uint32_t kEventImageNamedStyle     = 1;     // the one noteStyle whose notes carry their name (0x2130220)
+constexpr size_t kStringBytes                = 0x18;  // sizeof(FString)
+constexpr size_t kUFontBytes                 = 0x48;  // sizeof(UFont)
+constexpr size_t kOffUFontDrawFont           = 0x10;  // UFont -> draw font: the this of setFont's font / measureText / destroyFont; float size at its +0
+constexpr size_t kOffUFontOwnColor           = 0x18;  // UFont: int32 Cubase sets to 1 with the colour (meaning not read)
+constexpr size_t kOffUFontColor              = 0x1C;  // UFont: GtkColor16 of the text
+constexpr int32_t kNoteNameFontIndex         = 2;     // UScheme font of the note names
+constexpr uint32_t kDrawTextLeft             = 1;     // drawText alignment: left, vertically centred
 constexpr size_t kOffUColorValue             = 0x10;  // UColor -> GtkColor16 {r, g, b, a} (4 x uint16)
 constexpr size_t kOffTimePosValue            = 0x10;  // MTimePos -> double value
 constexpr size_t kOffSetupInsertVelocity     = 0xC0;  // PMidiSetup -> Binding::IntValue* (toolbar Insert Velocity box)
@@ -217,6 +229,7 @@ enum class Kind : uint8_t {
 // How the adapter checks an entry before anything is installed.
 enum class Check : uint8_t {
     Resolve,      // resolve(name) is not null (symbols)
+    Pattern,      // findPattern(sig) is not null: the pattern matches once (a function the core map does not have)
     Vtable,       // vtable(rtti, sub) is not null (RTTI rows, through the VSlot rows that use them)
     SlotExec,     // the slot of that vtable points to executable memory
     SlotRvaMatch, // the slot holds module base + rva

@@ -464,7 +464,7 @@ void testVelocitySourceSetting()
     CHECK(st.ghost == true);
     CHECK(st.groupTemplate == true);
     CHECK(st.dragThresholdPx == 4);
-    CHECK(st.doubleClickFollows == true); // today's behaviour: a double-click insert follows Cuantify
+    CHECK(st.doubleClickFollows == false); // a double-click insert is stock unless the user switches it on
     CHECK(st.ghostOtherValues == true);
 }
 
@@ -854,12 +854,23 @@ void testInsertToolAndLockedGestureMods()
 
     // Double-click insert setting: only Select tool without Alt is a double-click insert; it is the only one switched off
     // (classified by the gesture state's Alt counter: 1 = Select tool with Alt at mouse-down, 0 = anything else)
-    CHECK(insertGestureFollowsCuantify(true, true, 0));    // setting on: everything follows (today's behaviour)
+    CHECK(insertGestureFollowsCuantify(true, true, 0));    // setting on: everything follows
     CHECK(insertGestureFollowsCuantify(true, false, 0));
     CHECK(!insertGestureFollowsCuantify(false, true, 0));  // off: Select tool, no Alt at mouse-down -> stock
     CHECK(insertGestureFollowsCuantify(false, true, 1));   // Select + Alt keeps following
     CHECK(insertGestureFollowsCuantify(false, false, 0));  // Draw tool / other tools keep following
     CHECK(insertGestureFollowsCuantify(false, false, 1));
+
+    // Default setting: the double-click is stock, and the note it leaves replaces an earlier group template
+    CHECK(!insertGestureFollowsCuantify(Settings{}.doubleClickFollows, true, 0));
+    CHECK(insertGestureFollowsCuantify(Settings{}.doubleClickFollows, true, 1));
+    CHECK(insertGestureFollowsCuantify(Settings{}.doubleClickFollows, false, 0));
+    TemplateState tpl;
+    GroupSnapshot snap;
+    CHECK(captureSelection(tpl, snap, { { 0.0, 960.0, 60, 110, 1 }, { 0.0, 960.0, 64, 110, 2 } }, true) && tpl.isGroup());
+    CHECK(captureSingleNote(tpl, 120.0, 40, 72, 3));       // what onInsertRun records after a single-note insert
+    CHECK(!tpl.isGroup() && tpl.anchorLengthTicks == 120.0 && tpl.anchorVelocity == 40 && tpl.anchorPitch == 72);
+    CHECK(tpl.anchorId == 3 && tpl.anchorSetSize == 1);
 
     // Pinned gesture: Alt off, every other bit as it is (Shift is no longer forced)
     CHECK(kModShift == 1 && kModAlt == 2);
@@ -962,6 +973,41 @@ void testPitchLockAndToolbar()
     CHECK(decidePitchLockToggle(false, false, true) == PitchLockToggle::NotCuantify);
     CHECK(decidePitchLockToggle(false, true, false) == PitchLockToggle::NoAnchorPitch);
     CHECK(decidePitchLockToggle(false, true, true) == PitchLockToggle::TurnOn);
+
+    // a refused toggle over a Key Editor says why, in the UI language; anything else shows nothing
+    using V = PitchLockToggle;
+    for (bool zh : { false, true }) {
+        const char16_t* notCuantify = pitchLockRefusalHint(V::NotCuantify, true, zh);
+        const char16_t* noNote      = pitchLockRefusalHint(V::NoAnchorPitch, true, zh);
+        CHECK(notCuantify && noNote && std::u16string(notCuantify) != noNote);
+        CHECK(notCuantify && std::u16string(notCuantify).find(u"Cuantify") != std::u16string::npos);
+        CHECK(!pitchLockRefusalHint(V::TurnOn, true, zh) && !pitchLockRefusalHint(V::TurnOff, true, zh));
+        CHECK(!pitchLockRefusalHint(V::NotCuantify, false, zh) && !pitchLockRefusalHint(V::NoAnchorPitch, false, zh));
+    }
+    CHECK(std::u16string(pitchLockRefusalHint(V::NoAnchorPitch, true, false)) == u"Pitch lock stays off: no note touched yet");
+    CHECK(std::u16string(pitchLockRefusalHint(V::NoAnchorPitch, true, true)) == u"音高锁定未开启：还没有碰过音符");
+    CHECK(pitchLockRefusalHint(decidePitchLockToggle(false, false, false), true, false) ==
+          pitchLockRefusalHint(V::NotCuantify, true, false));                       // Length Quantize is named first
+
+    // its box: above the pointer, inside the visible area, which it finds from the area repainted first
+    const PxRect all{ -1000, -1000, 5000, 5000 };
+    CHECK(hintBox(500, 300, 200, 10.0f, all) == (PxRect{ 492, 274, 700, 292 }));
+    CHECK(hintBox(500, 300, 200, 10.0f, PxRect{ 0, 0, 600, 900 }) == (PxRect{ 392, 274, 600, 292 }));       // near the right edge
+    CHECK(hintBox(500, 300, 200, 10.0f, PxRect{ 498, 0, 900, 900 }) == (PxRect{ 498, 274, 706, 292 }));     // at the left edge
+    CHECK(hintBox(500, 300, 200, 10.0f, PxRect{ 0, 290, 900, 900 }) == (PxRect{ 492, 324, 700, 342 }));     // at the top: below it
+    CHECK(hintBox(500, 300, 200, 10.0f, PxRect{ 450, 0, 550, 900 }).l == 450);                              // too narrow: its start
+    // every place it may take lies in that area, so the clip of its repaint is all it needs to know
+    const PxRect area = hintArea(500, 300, 200, 10.0f);
+    for (int32_t l = 200; l <= 500; l += 10) {
+        for (int32_t t : { 200, 280, 300 }) {
+            const PxRect visible{ l, t, l + 300, t + 300 };
+            const PxRect seen{ std::max(area.l, visible.l), std::max(area.t, visible.t), std::min(area.r, visible.r), std::min(area.b, visible.b) };
+            const PxRect b = hintBox(500, 300, 200, 10.0f, seen);
+            CHECK(b == hintBox(500, 300, 200, 10.0f, visible));
+            CHECK(b.l >= area.l && b.r <= area.r && b.t >= area.t && b.b <= area.b);
+        }
+    }
+
     CHECK(toolbarEditIsLogged(false, 40, 40));   // winner flipped to the toolbar
     CHECK(toolbarEditIsLogged(true, 41, 40));    // value changed
     CHECK(!toolbarEditIsLogged(true, 40, 40));   // same value, toolbar already ahead
@@ -973,7 +1019,7 @@ void testSettingsFromTexts()
     prev.selected = true;
     SettingTexts none;
     Settings d = settingsFromTexts(prev, none);
-    CHECK(d.selected && d.ghost && d.groupTemplate && d.doubleClickFollows && d.ghostOtherValues);
+    CHECK(d.selected && d.ghost && d.groupTemplate && !d.doubleClickFollows && d.ghostOtherValues);
     CHECK(d.dragThresholdPx == kDefaultDragThreshPx && d.velocitySource == VelocitySource::Latest);
     CHECK(!userSettingsDiffer(d, prev));
 
@@ -984,6 +1030,18 @@ void testSettingsFromTexts()
     CHECK(s.velocitySource == VelocitySource::Template && !s.ghost && s.dragThresholdPx == kMaxDragThreshPx);
     CHECK(!s.groupTemplate && !s.doubleClickFollows && !s.ghostOtherValues && s.selected);
     CHECK(userSettingsDiffer(s, prev));
+
+    // doubleClickFollows is off by default (1.2.1); a stored value wins, an unreadable one gives the default
+    SettingTexts dbl;
+    for (const char* on : { "true", "1" }) {
+        dbl.doubleClickFollows = on;
+        Settings kept = settingsFromTexts(prev, dbl);
+        CHECK(kept.doubleClickFollows && userSettingsDiffer(kept, prev));
+    }
+    dbl.doubleClickFollows = "false";
+    CHECK(!settingsFromTexts(prev, dbl).doubleClickFollows);
+    dbl.doubleClickFollows = "garbage";
+    CHECK(!settingsFromTexts(prev, dbl).doubleClickFollows);
     Settings onlySelected = prev;
     onlySelected.selected = false;
     CHECK(!userSettingsDiffer(onlySelected, prev));      // `selected` is the mod's own, not a user setting
@@ -1198,7 +1256,7 @@ void testHoverRules()
     CHECK(std::string(kHoverOverNote) == "pointer is over a note");
     CHECK(std::string(kHoverBeforeStart) == "before project start");
 
-    CHECK(hoverTimeUsable(0.5) && !hoverTimeUsable(0.0) && !hoverTimeUsable(-1.0) && !hoverTimeUsable(std::nan("")));
+    CHECK(hoverTimeUsable(0.5) && hoverTimeUsable(0.0) && !hoverTimeUsable(-0.001) && !hoverTimeUsable(-1.0) && !hoverTimeUsable(std::nan("")));
     CHECK(hoverStillFresh(true, true, 10, 20, 10, 20));
     CHECK(!hoverStillFresh(true, true, 11, 20, 10, 20));
     CHECK(!hoverStillFresh(true, true, 10, 21, 10, 20));
@@ -1239,6 +1297,60 @@ void testHoverRules()
     const int32_t same[4] = { 1, 2, 3, 4 };
     const int32_t diff[4] = { 1, 2, 3, 5 };
     CHECK(ghostGeometryMatches(PxRect{ 1, 2, 3, 4 }, same) && !ghostGeometryMatches(PxRect{ 1, 2, 3, 4 }, diff));
+}
+
+void testNoteNames()
+{
+    // shown like on a real note: wider than 4 px, row higher than the font
+    CHECK(noteNameShown(PxRect{ 10, 0, 40, 11 }, 10.0f));
+    CHECK(!noteNameShown(PxRect{ 10, 0, 40, 10 }, 10.0f));                      // row as high as the font: no name
+    CHECK(noteNameShown(PxRect{ 10, 0, 15, 12 }, 10.0f) && !noteNameShown(PxRect{ 10, 0, 14, 12 }, 10.0f));
+    CHECK(!noteNameShown(PxRect{ 10, 0, 40, 30 }, 0.0f));                       // no font
+    CHECK(noteNameRect(PxRect{ 10, 5, 40, 17 }) == (PxRect{ 14, 5, 40, 17 }));
+    PxRect clip;
+    CHECK(noteNameClip(PxRect{ 10, 5, 40, 17 }, PxRect{ 0, 0, 1000, 1000 }, clip) && clip == (PxRect{ 11, 6, 39, 16 }));
+    CHECK(noteNameClip(PxRect{ 10, 5, 40, 17 }, PxRect{ 20, 0, 30, 10 }, clip) && clip == (PxRect{ 20, 6, 30, 10 }));
+    CHECK(!noteNameClip(PxRect{ 10, 5, 40, 17 }, PxRect{ 39, 0, 90, 90 }, clip));
+    const uint16_t white[3] = { 0xFFFF, 0xFFFF, 0xFFFF }, black[3] = { 0, 0, 0 };
+    const uint16_t red[3] = { 0xFFFF, 0, 0 }, green[3] = { 0, 0xFFFF, 0 };
+    CHECK(blackTextOn(white) && !blackTextOn(black) && !blackTextOn(red) && blackTextOn(green));
+}
+
+void testLockMark()
+{
+    auto inside = [](const PxRect& in, const PxRect& out) { return in.l > out.l && in.t > out.t && in.r < out.r && in.b < out.b; };
+    // the padlock keeps to its square at every row height, which stays between 11 and 17 px, and never on the note
+    for (int32_t rowH = 1; rowH <= 40; ++rowH) {
+        const PxRect note{ 200, 100, 260, 100 + rowH };
+        for (int spot = 0; spot < kLockSpots; ++spot) {
+            const LockMark m = lockMark(lockChip(note, spot));
+            const int32_t s = m.chip.r - m.chip.l;
+            CHECK(s == m.chip.b - m.chip.t && s >= kLockChipMinPx && s <= kLockChipMaxPx && (s & 1) == 1);
+            CHECK(!rectsIntersect(m.chip, note, kLockChipGapPx - 1));
+            CHECK(inside(m.body, m.chip) && inside(m.bow[0], m.chip) && inside(m.bow[1], m.chip) && inside(m.bow[2], m.chip));
+            CHECK(m.bow[0].b == m.body.t && m.bow[1].b == m.body.t && m.bow[0].r < m.bow[1].l);   // an open bow on the body
+            CHECK(m.bow[0].l - m.body.l == m.body.r - m.bow[1].r);             // symmetric
+        }
+        const PxRect left = lockChip(note, 0);
+        CHECK(left.r == note.l - kLockChipGapPx && std::abs((left.t + left.b) - (note.t + note.b)) <= 1);   // centred on the row
+    }
+    const PxRect note{ 200, 100, 260, 112 };                                   // the usual row height
+    const LockMark m = lockMark(lockChip(note, 0));
+    CHECK(m.chip == (PxRect{ 186, 100, 197, 111 }) && m.body == (PxRect{ 188, 105, 195, 109 }));
+    CHECK(m.bow[2] == (PxRect{ 189, 102, 194, 103 }));
+    CHECK(lockChip(note, 1) == (PxRect{ 203, 115, 214, 126 }) && lockChip(note, 2) == (PxRect{ 203, 86, 214, 97 }));
+    CHECK(lockChip(note, 3) == (PxRect{ 263, 100, 274, 111 }));
+
+    // left when it is visible there, whole; else below, above, right of the note
+    CHECK(lockSpot({ note }, PxRect{ 0, 0, 900, 900 }) == 0 && lockSpot({ note }, PxRect{ 186, 0, 900, 900 }) == 0);
+    CHECK(lockSpot({ note }, PxRect{ 187, 0, 900, 900 }) == 1 && lockSpot({ note }, PxRect{ 200, 0, 900, 900 }) == 1);
+    CHECK(lockSpot({ note }, PxRect{ 200, 0, 900, 120 }) == 2);                // the last visible row
+    CHECK(lockSpot({ note }, PxRect{ 200, 98, 900, 114 }) == 3);               // a view one row high
+    CHECK(lockSpot({ note }, PxRect{ 200, 98, 262, 114 }) == -1 && lockSpot({}, PxRect{ 0, 0, 900, 900 }) == -1);
+    // the other ghost notes keep their names: a chord above does not matter, a note below pushes the mark above
+    const PxRect up{ 200, 88, 260, 100 }, down{ 206, 112, 260, 124 };
+    CHECK(lockSpot({ note, up }, PxRect{ 0, 0, 900, 900 }) == 0 && lockSpot({ note, up }, PxRect{ 200, 0, 900, 900 }) == 1);
+    CHECK(lockSpot({ note, down }, PxRect{ 200, 0, 900, 900 }) == 2 && lockSpot({ note, up, down }, PxRect{ 200, 0, 900, 900 }) == 3);
 }
 
 // cubase.json beside mod.json is generated from the touchpoint table (src/cubase/touchpoints.cpp): the two must agree.
@@ -1295,6 +1407,8 @@ int main()
     testDirectSizeGesture();
     testUndoScope();
     testHoverRules();
+    testNoteNames();
+    testLockMark();
     testCubaseJson();
 
     std::printf("cuantify-selftest: %d passed, %d failed\n", g_passed, g_failed);
