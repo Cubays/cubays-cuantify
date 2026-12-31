@@ -1,0 +1,1063 @@
+<!doctype html>
+<html lang="zh-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cuantify Note 效果器 — 使用手冊</title>
+<style>
+:root{
+  --side:#161719;
+  --bg:#1c1e21;
+  --inset:#151618;
+  --ctrl:#25282d;
+  --ctrl-hover:#2f3339;
+  --rule:#2e3238;
+  --text:#e2e5e9;
+  --muted:#949ba4;
+  --dim:#6c737c;
+  --accent:#4a8ec7;
+  --brass:#cc8a3c;
+  --green:#5aa382;
+  --font:system-ui,-apple-system,"Segoe UI","PingFang TC","Microsoft JhengHei UI","Microsoft JhengHei",sans-serif;
+  --mono:ui-monospace,SFMono-Regular,Consolas,monospace;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{
+  margin:0;
+  background:var(--bg);
+  color:var(--text);
+  font:14.5px/1.68 var(--font);
+  display:grid;
+  grid-template-columns:236px minmax(0,1fr);
+  min-height:100vh;
+}
+
+/* Left manual navigation rail (Live / Bitwig style) */
+aside{
+  position:sticky;
+  top:0;
+  height:100vh;
+  overflow-y:auto;
+  background:var(--side);
+  border-right:1px solid var(--rule);
+  padding:22px 18px 28px;
+  font-size:13px;
+}
+.doc-title{
+  font-weight:650;
+  font-size:14.5px;
+  color:#f0f2f5;
+  margin-bottom:2px;
+}
+.doc-ver{
+  font:11.5px var(--mono);
+  color:var(--dim);
+  margin-bottom:8px;
+}
+.lang-switch{
+  display:flex;
+  align-items:center;
+  gap:4px;
+  flex-wrap:wrap;
+  font-size:11.5px;
+  color:var(--dim);
+  margin-bottom:18px;
+}
+.lang-switch a{
+  padding:1px 5px;
+  border-radius:2px;
+  color:var(--muted);
+  text-decoration:none;
+}
+.lang-switch a:hover{color:var(--text);background:rgba(255,255,255,.05)}
+.lang-switch a.active{
+  color:var(--text);
+  background:rgba(74,142,199,.16);
+  font-weight:600;
+}
+aside nav{display:flex;flex-direction:column;gap:2px}
+aside .nav-sec{
+  font-size:11px;
+  color:var(--dim);
+  letter-spacing:.04em;
+  margin:14px 0 4px;
+  padding-left:8px;
+}
+aside nav a{
+  display:block;
+  padding:4px 8px;
+  color:var(--muted);
+  text-decoration:none;
+  border-left:2px solid transparent;
+  border-radius:0 3px 3px 0;
+}
+aside nav a:hover{color:var(--text);background:rgba(255,255,255,.03)}
+aside nav a.sub{padding-left:18px;font-size:12.5px}
+aside nav a.active{color:var(--text);border-left-color:var(--accent);background:rgba(74,142,199,.08)}
+
+/* Main calm single-column manual */
+main{
+  min-width:0;
+  padding:38px 56px 84px;
+}
+article{max-width:780px}
+
+h1{
+  font-size:28px;
+  font-weight:650;
+  line-height:1.25;
+  margin:0 0 10px;
+  letter-spacing:-.01em;
+  color:#f2f4f7;
+}
+h2{
+  font-size:20px;
+  font-weight:650;
+  line-height:1.3;
+  margin:52px 0 10px;
+  padding-bottom:8px;
+  border-bottom:1px solid var(--rule);
+  color:#eef0f3;
+}
+h3{
+  font-size:15.5px;
+  font-weight:650;
+  margin:28px 0 6px;
+  color:#eef0f3;
+}
+p{margin:0 0 12px;color:#cfd4da}
+p.lead{font-size:15.5px;color:var(--muted);margin-bottom:22px}
+ul,ol{margin:0 0 14px;padding-left:20px;color:#cfd4da}
+li{margin:5px 0}
+strong{color:#eef0f3;font-weight:600}
+kbd{
+  font:11.5px/1 var(--mono);
+  background:var(--ctrl);
+  border:1px solid #3f454d;
+  border-radius:3px;
+  padding:2px 5px;
+  color:var(--text);
+}
+code{
+  font:12.5px var(--mono);
+  color:#d0d7df;
+  background:var(--inset);
+  padding:1px 4px;
+  border-radius:2px;
+}
+
+/* Flat manual controls */
+button{
+  font:12.5px var(--font);
+  color:var(--text);
+  background:var(--ctrl);
+  border:1px solid #3a3f47;
+  border-radius:3px;
+  padding:4px 10px;
+  cursor:pointer;
+}
+button:hover:not(:disabled){background:var(--ctrl-hover);border-color:#505761}
+button:disabled{opacity:.38;cursor:default}
+button.on{background:#244866;border-color:var(--accent);color:#f3f8fc}
+button.playing{background:var(--accent);border-color:var(--accent);color:#0e1217;font-weight:600}
+select{
+  font:12.5px var(--font);
+  color:var(--text);
+  background:var(--inset);
+  border:1px solid #3a3f47;
+  border-radius:3px;
+  padding:3px 6px;
+}
+input[type=range]{accent-color:var(--accent);cursor:pointer;margin:0;vertical-align:middle}
+
+/* Figures & screenshots */
+figure{margin:18px 0 24px}
+.shot{
+  background:var(--inset);
+  border:1px solid var(--rule);
+  padding:12px;
+}
+.shot img{display:block;max-width:100%;height:auto;margin:0 auto}
+figcaption{
+  margin-top:7px;
+  font-size:12.5px;
+  color:var(--muted);
+}
+figcaption b{color:var(--text);font-weight:600}
+
+.callout{
+  margin:14px 0 18px;
+  padding:10px 14px;
+  border-left:2px solid var(--accent);
+  background:var(--inset);
+  font-size:13.5px;
+  color:#c5cbd3;
+}
+
+/* Quiet interactive strips (no nested card soup) */
+.fig-bar{
+  display:flex;
+  align-items:center;
+  gap:6px;
+  flex-wrap:wrap;
+  margin-bottom:8px;
+  font-size:12.5px;
+}
+.fig-bar .sp{flex:1}
+.roll-frame{
+  border:1px solid var(--rule);
+  background:var(--inset);
+}
+canvas{display:block;width:100%}
+.step-row{
+  display:grid;
+  grid-template-columns:repeat(16,minmax(0,1fr));
+  gap:2px;
+  margin-top:6px;
+}
+.pad{
+  height:16px;
+  padding:0;
+  border:0;
+  border-radius:1px;
+  background:#2a2e34;
+  font:9.5px/1 var(--mono);
+  color:#6c737c;
+}
+.pad.alt{background:#24272c}
+.pad.on{background:var(--accent);color:#0f141a;font-weight:600}
+.pad.on.acc{background:var(--brass);color:#17120a;font-weight:700}
+
+.legend{
+  display:flex;
+  gap:14px;
+  font-size:12px;
+  color:var(--dim);
+  margin-top:6px;
+  flex-wrap:wrap;
+}
+.legend i{display:inline-block;width:10px;height:6px;margin-right:4px;vertical-align:0}
+
+/* Reference effect entries — pure manual style (no outer boxes) */
+.fx-entry{
+  padding:18px 0;
+  border-bottom:1px solid var(--rule);
+}
+.fx-entry:last-child{border-bottom:0}
+.fx-entry-head{
+  display:flex;
+  align-items:baseline;
+  gap:8px;
+  margin-bottom:4px;
+  flex-wrap:wrap;
+}
+.fx-entry-head h4{margin:0;font-size:15.5px;font-weight:650;color:#eef0f3}
+.fx-entry-head .en{font:12px var(--mono);color:var(--dim)}
+.fx-entry-head .sp{flex:1}
+.fx-entry p{margin:0 0 8px;font-size:14px;color:#c7cdd5}
+.fx-inline{
+  display:flex;
+  align-items:center;
+  gap:10px;
+  margin-bottom:7px;
+  font-size:12.5px;
+  color:var(--muted);
+  flex-wrap:wrap;
+}
+.fx-inline .val{font:12px var(--mono);color:var(--text);min-width:34px}
+.fx-inline input[type=range]{width:120px}
+.fx-params{margin-top:6px;font-size:12.5px;color:var(--dim)}
+
+/* Minimal flat chain workbench */
+.wb{
+  border-top:1px solid var(--rule);
+  border-bottom:1px solid var(--rule);
+  padding:14px 0 16px;
+  margin:14px 0 22px;
+}
+.wb-grid{
+  display:grid;
+  grid-template-columns:minmax(0,1fr) minmax(0,1fr);
+  gap:24px;
+  align-items:start;
+  margin-top:10px;
+}
+.slot{
+  border-top:1px solid var(--rule);
+  padding:8px 0 10px;
+}
+.slot:last-child{border-bottom:1px solid var(--rule)}
+.slot.muted{opacity:.42}
+.slot-top{display:flex;align-items:center;gap:6px;margin-bottom:6px}
+.slot-n{font:600 12px var(--mono);color:var(--dim);width:14px}
+.slot-top .sp{flex:1}
+.slot-top button{padding:2px 6px;font-size:11.5px}
+.slot-ctrls{
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:6px 12px;
+  padding-left:20px;
+  font-size:12px;
+  color:var(--muted);
+}
+.p-item{display:flex;flex-direction:column;gap:2px}
+.p-item label{display:flex;justify-content:space-between}
+.p-item label span:last-child{font-family:var(--mono);color:var(--text)}
+.p-full{grid-column:1 / -1}
+.p-full .pad{height:13px}
+.feel-row{
+  display:grid;
+  grid-template-columns:auto repeat(3,minmax(0,1fr));
+  gap:10px 16px;
+  align-items:center;
+  margin-top:12px;
+  padding-top:10px;
+  border-top:1px solid var(--rule);
+  font-size:12px;
+  color:var(--muted);
+}
+.wb-meta{
+  display:flex;
+  justify-content:space-between;
+  font-size:12px;
+  color:var(--dim);
+  margin-top:6px;
+}
+
+/* Tables */
+table{
+  width:100%;
+  border-collapse:collapse;
+  margin:10px 0 18px;
+  font-size:13.5px;
+}
+th,td{
+  text-align:left;
+  padding:8px 10px 8px 0;
+  border-bottom:1px solid var(--rule);
+  vertical-align:top;
+}
+th{color:var(--muted);font-weight:600;font-size:12px}
+td:first-child{white-space:nowrap;color:#eef0f3;padding-right:16px}
+
+footer{
+  margin-top:52px;
+  padding-top:16px;
+  border-top:1px solid var(--rule);
+  font-size:12.5px;
+  color:var(--dim);
+}
+
+@media (prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto}
+}
+</style>
+</head>
+<body>
+
+<aside aria-label="目錄">
+  <div class="doc-title">Cuantify Note 效果器</div>
+  <div class="doc-ver">使用手冊 · 1.2.3</div>
+  <div class="lang-switch" aria-label="語言">
+    <a href="index.html">EN</a> · <a href="zh-CN.html">简体</a> · <a href="zh-TW.html" class="active">繁體</a> · <a href="ja.html">日本語</a>
+  </div>
+  <nav id="toc">
+    <a href="#overview" class="active">概述</a>
+    <a href="#quickstart">快速開始</a>
+    <a href="#chain">串聯與介面</a>
+    <a href="#presets">預設與複製貼上</a>
+    <div class="nav-sec">效果器參考</div>
+    <a href="#fx-rhythm" class="sub">節奏（5）</a>
+    <a href="#fx-melody" class="sub">旋律（5）</a>
+    <a href="#fx-variation" class="sub">變化（5）</a>
+    <div class="nav-sec">練習與參考</div>
+    <a href="#sandbox">串聯練習</a>
+    <a href="#limits">操作與限制</a>
+  </nav>
+</aside>
+
+<main>
+<article>
+
+<section id="overview">
+  <h1>Cuantify Note 效果器</h1>
+  <p class="lead">
+    在 Cubase 鋼琴捲簾窗中，對選取的 MIDI 音符或框選範圍即時套用最多 4 張串聯的效果器。調整期間會以虛影預覽結果並可循環試聽，確認寫入後只佔一步復原。
+  </p>
+
+  <figure>
+    <div class="fig-bar">
+      <button id="hRaw" type="button">原樣</button>
+      <button id="hChop" type="button">切和弦</button>
+      <button id="hAll" class="on" type="button">切和弦 → 和聲 → 力度曲線</button>
+      <span class="sp"></span>
+      <button id="hPlay" type="button">試聽</button>
+      <button id="hLoop" type="button">循環</button>
+    </div>
+    <div class="roll-frame"><canvas id="heroCv" width="780" height="168"></canvas></div>
+    <div id="heroPads" class="step-row" aria-label="切和弦 16 步開關"></div>
+    <div class="legend">
+      <span><i style="border:1px dashed #6c737c"></i>輸入</span>
+      <span><i style="background:#4a8ec7"></i>輸出音符</span>
+      <span><i style="background:#cc8a3c"></i>重音</span>
+      <span><i style="background:#5aa382"></i>疊加聲部</span>
+      <span style="margin-left:auto">點擊下方步進格可即時切換重音與擊打</span>
+    </div>
+  </figure>
+</section>
+
+<section id="quickstart">
+  <h2>快速開始</h2>
+  <ol>
+    <li><strong>指定快速鍵。</strong>開啟 <strong>編輯 &gt; 快速鍵</strong>，在 <code>Cubays</code> 分類中找到 <strong>Cuantify - Note Effects</strong>（中文介面為 <code>Cuantify - 音符效果</code>，無預設按鍵），指定一組不衝突的快速鍵。只需設定一次。</li>
+    <li><strong>選取音符或框選範圍。</strong>在鋼琴捲簾窗中選取一段音符，或使用範圍選取工具框出目標區域。</li>
+    <li><strong>開啟彈窗。</strong>按下剛設定的快速鍵。彈窗會停靠在選區旁，編輯器中同步顯示新音符的虛影。</li>
+    <li><strong>調整與試聽。</strong>使用滑桿、下拉選單或滑鼠滾輪修改參數；開始播放可即時試聽，點選 <strong>Loop</strong>（循環試聽）可循環播放選區。</li>
+    <li><strong>寫入或取消。</strong>點選 <strong>Apply</strong>（寫入，或按 <kbd>Enter</kbd>）一次寫入工程，只佔一步 <kbd>Ctrl</kbd>+<kbd>Z</kbd>；點選 <strong>Save group</strong>（存為音符組）只收入 Cuantify 模板而不更動原音；按 <kbd>Esc</kbd> 或右上角關閉則維持原狀。</li>
+  </ol>
+  <div class="callout">
+    需要正版授權的 Cubase Pro 16.0.10（<code>16.0.10.208</code>）與 Cubays 1.3.0 及以上版本。
+  </div>
+</section>
+
+<section id="chain">
+  <h2>串聯與介面</h2>
+  <p>點選底欄的 <strong>+ Add effect</strong>（新增效果）可在目前卡片下方追加新的效果卡片，最多 4 張。訊號嚴格依照卡片由上而下的順序傳遞，每張卡片的輸入來自上一張卡片的輸出。</p>
+
+  <figure>
+    <div class="shot"><img src="img/en/chain-3.png" alt="三張效果卡垂直串聯的介面"></div>
+    <figcaption><b>圖 1.</b> 三卡串聯介面。頂欄包含預設選單（Preset）、整鏈複製/貼上與音符總數變化（如 <code>8 → 48</code>）；第 2 張卡的電源鍵處於關閉狀態，顯示「Bypassed」並跳過處理；底欄「Feel」（人味）只會在整條鏈的最後執行一次。</figcaption>
+  </figure>
+
+  <table>
+    <thead><tr><th>位置</th><th>控制項</th><th>功能</th></tr></thead>
+    <tbody>
+      <tr><td>頂欄</td><td>Preset ▾ / 複製 / 貼上</td><td>管理命名預設，或將整條效果鏈（含自訂步進格與曲線）複製到剪貼簿。</td></tr>
+      <tr><td>頂欄</td><td>Dry / Wet / Loop</td><td>比較原音與效果處理後的聽感；停止 Loop 後自動恢復定位點與播放狀態。</td></tr>
+      <tr><td>卡片頭</td><td>電源鍵 / ↑ / ↓ / ▾ / ×</td><td>單卡旁通、調整串聯順序、收合為單行摘要、移除卡片。</td></tr>
+      <tr><td>卡片頭</td><td>Custom / Draw</td><td>在目前卡片下方就地展開步進格或手繪曲線（同一時間僅展開一個）。</td></tr>
+      <tr><td>底欄</td><td>Feel（人味）與骰子</td><td>起音偏移（Timing）、音長變化（Length var）、力度變化（Velocity var）僅在整鏈輸出末尾套用一次；骰子重擲全域隨機種子。</td></tr>
+    </tbody>
+  </table>
+
+  <figure>
+    <div class="shot"><img src="img/en/grid-open.png" alt="在卡片內展開自訂步進格"></div>
+    <figcaption><b>圖 2.</b> 在「Chop」（切和弦）卡片內直接展開步進格。支援 1–128 步，以 16 步分頁顯示；橘色格為重音，藍色格為一般擊打。頁碼列右側的複製/貼上圖示可將目前 16 步的所有通道複製到另一頁。</figcaption>
+  </figure>
+</section>
+
+<section id="presets">
+  <h2>預設與複製貼上</h2>
+  <p>點選頂欄 <strong>Preset ▾</strong> 可將目前的 1–4 張卡片、旁通狀態、Feel 參數以及所有內嵌自訂步進格與手繪曲線儲存為命名預設。關閉彈窗時會自動記住上一次的效果鏈狀態，下次開啟無需重調。</p>
+
+  <figure>
+    <div class="shot"><img src="img/en/presets.png" alt="預設下拉選單"></div>
+    <figcaption><b>圖 3.</b> 預設選單包含另存新檔（Save as…）、更新（Update）、重新命名（Rename…）、刪除（Delete）以及複製/貼上整鏈。列表右側數字代表該預設包含的卡片數量。</figcaption>
+  </figure>
+
+  <table>
+    <thead><tr><th>範圍</th><th>入口</th><th>行為</th></tr></thead>
+    <tbody>
+      <tr><td>整條效果鏈</td><td>頂欄圖示 / Preset 選單</td><td>複製 1–4 張卡、旁通狀態、自訂步進/曲線與 Feel；貼上時若剪貼簿為單卡且目前未滿 4 張，會附加到鏈尾。</td></tr>
+      <tr><td>單張卡片</td><td>各卡片頭</td><td>只複製或替換該卡片的效果、參數與自訂步進/曲線，不影響鏈上其他卡片。</td></tr>
+      <tr><td>步進格分頁</td><td>步進格頁碼列右側</td><td>複製目前 16 步的全部通道（觸發、重音、力度、音長、八度、細分），切換頁碼後即可直接貼上。</td></tr>
+    </tbody>
+  </table>
+
+  <figure>
+    <div class="shot"><img src="img/en/picker.png" alt="15 個效果器按三欄排列的選單"></div>
+    <figcaption><b>圖 4.</b> 效果器選單按 Rhythm（節奏）、Melody（旋律）、Variation（變化）三欄排列，共 15 個效果器。</figcaption>
+  </figure>
+</section>
+
+<section id="effects">
+  <h2>效果器參考</h2>
+  <p>以下 15 個效果器皆使用同一段 1 小節輸入進行示範（虛線為輸入，實心為輸出，底邊豎條為力度）。每個條目都可直接調整參數並點擊「試聽」感受差異。</p>
+
+  <div id="fxMount"></div>
+</section>
+
+<section id="sandbox">
+  <h2>串聯練習</h2>
+  <p>一般排序建議：<strong>替換型</strong>（切和弦、琶音、節奏）放前面，<strong>疊加型</strong>（和聲、低音、連接）放中間，<strong>修飾型</strong>（力度曲線、速度曲線）放最後。開啟「循環」後可邊聽邊改順序與步進格。</p>
+
+  <div class="wb">
+    <div class="fig-bar">
+      <button class="recipe on" data-r="groove" type="button">切和弦 → 力度曲線</button>
+      <button class="recipe" data-r="arp" type="button">琶音 → 和聲 → 力度曲線</button>
+      <button class="recipe" data-r="bass" type="button">切和弦 → 局部變奏 → 低音</button>
+      <span class="sp"></span>
+      <button id="wbDry" type="button">原音</button>
+      <button id="wbPlay" type="button">試聽</button>
+      <button id="wbLoop" type="button">循環</button>
+      <button id="wbAdd" type="button">+ 新增效果</button>
+    </div>
+
+    <div class="wb-grid">
+      <div id="wbSlots"></div>
+      <div>
+        <div class="roll-frame"><canvas id="wbCv" width="380" height="214"></canvas></div>
+        <div class="wb-meta">
+          <span id="wbCount">4 → 24 音</span>
+          <span>虛線：輸入 · 綠：疊加 · 橘：重音</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="feel-row">
+      <strong style="color:#eef0f3">末尾人味（Feel）</strong>
+      <div class="p-item"><label><span>起音偏移</span><span id="fTV">10 %</span></label><input id="fT" type="range" min="0" max="100" step="5" value="10"></div>
+      <div class="p-item"><label><span>音長變化</span><span id="fLV">15 %</span></label><input id="fL" type="range" min="0" max="100" step="5" value="15"></div>
+      <div class="p-item"><label><span>力度變化</span><span id="fVV">15 %</span></label><input id="fV" type="range" min="0" max="100" step="5" value="15"></div>
+    </div>
+  </div>
+</section>
+
+<section id="limits">
+  <h2>操作與限制</h2>
+  <ul>
+    <li><strong>伴奏軌全程唯讀。</strong>「和弦跟隨」「和聲」「低音」讀取的其他 MIDI 軌與和弦軌不會在串聯中被任何卡片改寫，因此放在鏈中任意位置都能取得原始伴奏參考。</li>
+    <li><strong>256 音符上限。</strong>單次處理最多輸出 256 個音符。超過上限位置之後的原音符會完整保留，避免產生空白或卡頓。</li>
+    <li><strong>鍵盤操作。</strong>在彈窗內可使用方向鍵選取與調整參數，<kbd>Enter</kbd> 寫入，<kbd>Esc</kbd> 取消關閉。</li>
+    <li><strong>網頁試聽說明。</strong>本手冊中的鋼琴捲簾與音訊試聽由瀏覽器本地合成（預設靜音，點擊才播放），用來示範各個效果器的基本作用；實際音高、音階吸附與和弦軌讀取以 Cubase 內的即時結果為準。</li>
+  </ul>
+</section>
+
+<footer>
+  Cuantify 與 Steinberg 無關聯，使用前需要正版授權的 Cubase。Cubays 不觸碰 Cubase 的授權驗證。Cubase 與 Steinberg 為 Steinberg Media Technologies GmbH 之商標。
+</footer>
+
+</article>
+</main>
+
+<script>
+(() => {
+  'use strict';
+
+  const BAR = 1920, STEP = 120;
+  const SCALE = [48,50,52,53,55,57,59,60,62,64,65,67,69,71,72,74,76,79];
+  const CHORD = [
+    { start:0, len:1920, pitch:60, vel:88 },
+    { start:0, len:1920, pitch:64, vel:84 },
+    { start:0, len:1920, pitch:67, vel:86 },
+    { start:0, len:1920, pitch:71, vel:82 },
+  ];
+  const MELODY = [
+    { start:0, len:360, pitch:62, vel:88 },
+    { start:480, len:360, pitch:65, vel:84 },
+    { start:960, len:720, pitch:69, vel:90 },
+  ];
+  const GUIDE = [
+    { start:0, len:960, pitch:48 },
+    { start:960, len:960, pitch:53 },
+  ];
+  const stepScale = (p, d) => {
+    let idx = 0, best = 999;
+    SCALE.forEach((s, i) => { if (Math.abs(s - p) < best) { best = Math.abs(s - p); idx = i; } });
+    return SCALE[Math.max(0, Math.min(SCALE.length - 1, idx + d))];
+  };
+  const rnd = (a, b) => {
+    let x = Math.imul((a + 1) * 7919 ^ (b + 13) * 104729, 0x85ebca6b);
+    x ^= x >>> 13; return ((x >>> 0) % 1000) / 1000;
+  };
+  const euclid = (pulses, steps) => {
+    const out = new Array(steps).fill(0);
+    for (let i = 0; i < steps; i++) {
+      if (Math.floor(i * pulses / steps) !== Math.floor((i - 1) * pulses / steps) || (i === 0 && pulses > 0)) out[i] = 1;
+    }
+    return out;
+  };
+
+  /* Sidebar active section tracking */
+  const navLinks = [...document.querySelectorAll('aside nav a')];
+  const targets = navLinks.map(a => document.querySelector(a.getAttribute('href'))).filter(Boolean);
+  if ('IntersectionObserver' in window) {
+    const io = new IntersectionObserver(entries => {
+      const vis = entries.filter(e => e.isIntersecting).sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
+      if (!vis.length) return;
+      const id = '#' + vis[0].target.id;
+      navLinks.forEach(a => a.classList.toggle('active', a.getAttribute('href') === id));
+    }, { rootMargin: '-15% 0px -70% 0px' });
+    targets.forEach(t => io.observe(t));
+  }
+
+  /* Shared flat piano-roll canvas */
+  function drawRoll(cv, inputNotes, outNotes, opts = {}) {
+    const rect = cv.getBoundingClientRect();
+    const dpr = Math.max(1, window.devicePixelRatio || 1);
+    const W = Math.max(200, Math.round(rect.width || cv.width));
+    const H = opts.height || parseInt(cv.getAttribute('height'), 10) || 64;
+    if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) {
+      cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+    }
+    const ctx = cv.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.fillStyle = '#151618';
+    ctx.fillRect(0, 0, W, H);
+
+    const lo = opts.lo ?? 44, hi = opts.hi ?? 78;
+    const padL = opts.labels ? 28 : 6, padR = 6, top = 6;
+    const velH = opts.velH ?? (H > 100 ? 30 : 12);
+    const bot = H - velH - 6;
+    const xOf = t => padL + (t / BAR) * (W - padL - padR);
+    const yOf = p => bot - ((p - lo) / (hi - lo)) * (bot - top);
+    const nh = Math.max(3, Math.min(8, (bot - top) / (hi - lo) * 1.45));
+
+    for (let i = 0; i <= 16; i++) {
+      const x = Math.round(xOf(i * STEP)) + 0.5;
+      if (i % 4 !== 0 && H < 90) continue;
+      ctx.strokeStyle = i % 4 === 0 ? '#2b2f35' : '#1e2125';
+      ctx.beginPath(); ctx.moveTo(x, top); ctx.lineTo(x, H - 3); ctx.stroke();
+    }
+    if (opts.labels) {
+      ctx.fillStyle = '#6c737c';
+      ctx.font = '10px ui-monospace, Consolas, monospace';
+      for (const [p, s] of [[48,'C3'],[60,'C4'],[72,'C5']]) {
+        if (p >= lo && p <= hi) ctx.fillText(s, 4, yOf(p) + 3);
+      }
+    }
+    if (opts.guide) {
+      for (const g of opts.guide) {
+        const x = xOf(g.start), w = Math.max(2, xOf(g.start + g.len) - x - 1);
+        ctx.fillStyle = 'rgba(90,163,130,.22)';
+        ctx.strokeStyle = 'rgba(90,163,130,.72)';
+        ctx.fillRect(x, yOf(g.pitch) - nh/2, w, nh);
+        ctx.strokeRect(x + 0.5, yOf(g.pitch) - nh/2 + 0.5, w - 1, nh - 1);
+      }
+    }
+    if (opts.showInput !== false) {
+      ctx.strokeStyle = 'rgba(154,163,173,.36)';
+      ctx.setLineDash([2.5, 2.5]);
+      for (const n of inputNotes) {
+        const x = xOf(n.start), w = Math.max(2, xOf(n.start + n.len) - x - 1);
+        ctx.strokeRect(x + 0.5, yOf(n.pitch) - nh/2 + 0.5, w - 1, nh - 1);
+      }
+      ctx.setLineDash([]);
+    }
+    ctx.strokeStyle = '#25282e';
+    ctx.beginPath(); ctx.moveTo(padL, bot + 4.5); ctx.lineTo(W - padR, bot + 4.5); ctx.stroke();
+
+    for (const n of outNotes) {
+      const x = xOf(n.start), w = Math.max(2.2, xOf(n.start + n.len) - x - 0.8);
+      const y = yOf(n.pitch) - nh/2;
+      ctx.fillStyle = n.raw ? '#6c737c' : (n.accent ? '#cc8a3c' : (n.layer ? '#5aa382' : '#4a8ec7'));
+      ctx.fillRect(x, y, w, nh);
+      const vh = Math.max(1.5, ((n.vel ?? 90) / 127) * (velH - 2));
+      ctx.fillRect(x, H - 3 - vh, Math.max(1.8, Math.min(3.5, w)), vh);
+    }
+    if (opts.head != null && opts.head >= 0) {
+      const px = xOf(opts.head * BAR);
+      ctx.strokeStyle = '#e8ecf0';
+      ctx.lineWidth = 1.3;
+      ctx.beginPath(); ctx.moveTo(px, top); ctx.lineTo(px, H - 2); ctx.stroke();
+    }
+  }
+
+  /* Shared Web Audio preview (muted until clicked) */
+  let audioCtx = null, active = null;
+  function stopAudio() {
+    if (!active) return;
+    const p = active; active = null;
+    clearTimeout(p.timer); cancelAnimationFrame(p.raf);
+    p.oscs.forEach(o => { try { o.stop(); } catch (_) {} });
+    p.btn.classList.remove('playing');
+    p.btn.textContent = p.txt;
+    p.redraw(-1);
+  }
+  function play(getNotes, btn, redraw, isLoop) {
+    const same = active && active.btn === btn;
+    stopAudio();
+    if (same) return;
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    audioCtx = audioCtx || new AC();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    const bpm = 108, secTick = 60 / bpm / 480, total = BAR * secTick;
+    const st = { btn, txt: btn.textContent, redraw, oscs: [], raf: 0, timer: 0 };
+    btn.classList.add('playing'); btn.textContent = '停止';
+    active = st;
+    const run = () => {
+      if (active !== st) return;
+      const notes = getNotes();
+      const t0 = audioCtx.currentTime + 0.025;
+      const master = audioCtx.createGain();
+      const lp = audioCtx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 2600;
+      master.gain.value = 0.22; master.connect(lp); lp.connect(audioCtx.destination);
+      st.oscs = [];
+      for (const n of notes) {
+        const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+        o.type = n.layer ? 'sine' : 'triangle';
+        o.frequency.value = 440 * Math.pow(2, (n.pitch - 69) / 12);
+        const ns = t0 + Math.max(0, n.start) * secTick;
+        const nd = Math.max(0.055, n.len * secTick);
+        const amp = Math.max(0.04, Math.min(0.45, ((n.vel ?? 85) / 127) * 0.32));
+        g.gain.setValueAtTime(0.0001, ns);
+        g.gain.linearRampToValueAtTime(amp, ns + 0.008);
+        g.gain.exponentialRampToValueAtTime(0.0001, ns + nd);
+        o.connect(g); g.connect(master);
+        o.start(ns); o.stop(ns + nd + 0.02);
+        st.oscs.push(o);
+      }
+      const anim = () => {
+        if (active !== st) return;
+        const p = (audioCtx.currentTime - t0) / total;
+        if (p < 1) { redraw(Math.max(0, p)); st.raf = requestAnimationFrame(anim); }
+      };
+      st.raf = requestAnimationFrame(anim);
+      st.timer = setTimeout(() => { if (active === st) { if (isLoop && isLoop()) run(); else stopAudio(); } }, total * 1000 + 20);
+    };
+    run();
+  }
+
+  /* Effect generators */
+  function runChop(notes, bits, gate = 70, accent = 45) {
+    const out = [], hits = [];
+    bits.forEach((b, i) => { if (b) hits.push(i); });
+    if (!hits.length) return notes.map(n => ({ ...n }));
+    hits.forEach((i, hi) => {
+      const next = hi + 1 < hits.length ? hits[hi + 1] : 16;
+      const len = Math.max(25, (next - i) * STEP * gate / 100);
+      const acc = i % 4 === 0;
+      for (const n of notes) out.push({ start: i * STEP, len, pitch: n.pitch, vel: Math.round(n.vel * (acc ? 1.08 : 1 - accent / 180)), accent: acc });
+    });
+    return out;
+  }
+  function runArp(notes, order = 'Up', step = 120, oct = 1, gate = 80) {
+    const ps = [...new Set(notes.map(n => n.pitch))].sort((a, b) => a - b);
+    const ladder = [];
+    for (let o = 0; o < oct; o++) for (const p of ps) ladder.push(p + 12 * o);
+    if (order === 'Down') ladder.reverse();
+    if (order === 'UpDown' && ladder.length > 1) ladder.push(...ladder.slice(1, -1).reverse());
+    const out = [];
+    for (let t = 0, i = 0; t < BAR; t += step, i++) out.push({ start: t, len: step * gate / 100, pitch: ladder[i % ladder.length], vel: i % 4 === 0 ? 102 : 76, accent: i % 4 === 0 });
+    return out;
+  }
+  function runHarmony(notes, voice = -2, level = 78) {
+    const out = notes.map(n => ({ ...n }));
+    for (const n of notes) {
+      const hp = voice === -7 ? n.pitch - 12 : stepScale(n.pitch, voice);
+      if (out.some(x => Math.abs(x.start - n.start) < 20 && x.pitch === hp)) continue;
+      out.push({ start: n.start, len: n.len, pitch: hp, vel: Math.round(n.vel * level / 100), layer: true });
+    }
+    return out;
+  }
+  function runVelocity(notes, curve = 'Arch', mix = 92) {
+    return notes.map(n => {
+      const x = n.start / BAR;
+      const e = curve === 'Rise' ? x : curve === 'Fall' ? 1 - x : curve === 'Arch' ? Math.sin(x * Math.PI) : 0.5 + 0.45 * Math.sin(x * Math.PI * 2);
+      return { ...n, vel: Math.max(18, Math.min(127, Math.round(n.vel * (1 - mix / 100) + (26 + 98 * e) * (mix / 100)))) };
+    });
+  }
+  function runBass(notes, style = 'Passing', step = 240) {
+    const out = notes.map(n => ({ ...n }));
+    for (let t = 0, i = 0; t < BAR; t += step, i++) {
+      let p = (t < 960 ? 48 : 53) - 12;
+      if (style === 'Fifths' && i % 2 === 1) p += 7;
+      if (style === 'Octave' && i % 2 === 1) p += 12;
+      if (style === 'Passing' && i % 4 === 3) p += 2;
+      out.push({ start: t, len: step * 0.78, pitch: p + 12, vel: i % 2 === 0 ? 98 : 72, layer: true, accent: i % 4 === 0 });
+    }
+    return out;
+  }
+  function runSlice(notes, mode = '+12') {
+    const out = [];
+    for (const n of notes) {
+      const b = Math.floor(n.start / 480);
+      if (b === 1 || b === 3) {
+        if (mode === '+12') out.push({ ...n, pitch: n.pitch + 12, accent: true });
+        else if (mode === 'Retrigger') { for (let k = 0; k < 2; k++) out.push({ ...n, start: n.start + k * n.len / 2, len: n.len * 0.42, accent: k === 0 }); }
+        else out.push({ ...n, vel: Math.max(32, n.vel - 22), start: Math.max(0, n.start + (b === 1 ? 60 : -60)) });
+      } else out.push({ ...n });
+    }
+    return out;
+  }
+  function renderPads(container, bits, onChange) {
+    container.innerHTML = '';
+    bits.forEach((b, i) => {
+      const pad = document.createElement('button');
+      pad.type = 'button';
+      pad.className = `pad ${(Math.floor(i / 4) % 2) ? 'alt' : ''} ${b ? 'on' : ''} ${(b && i % 4 === 0) ? 'acc' : ''}`;
+      pad.textContent = i + 1;
+      pad.onclick = () => { bits[i] = bits[i] ? 0 : 1; onChange(); };
+      container.append(pad);
+    });
+  }
+
+  /* Overview interactive figure */
+  let hMode = 'all', hLoop = false;
+  const hBits = [1,0,0,1,0,0,1,0,0,1,0,0,1,0,1,0];
+  const hNotes = () => {
+    if (hMode === 'raw') return CHORD.map(n => ({ ...n, raw: true }));
+    if (hMode === 'chop') return runChop(CHORD, hBits);
+    return runVelocity(runHarmony(runChop(CHORD, hBits), -2, 76), 'Arch', 92);
+  };
+  const hCv = document.getElementById('heroCv');
+  const drawHero = (head = -1) => drawRoll(hCv, CHORD, hNotes(), { height: 168, labels: true, lo: 52, hi: 76, head, showInput: hMode !== 'raw' });
+  const paintHPads = () => renderPads(document.getElementById('heroPads'), hBits, () => {
+    if (hMode === 'raw') setH('chop'); else { paintHPads(); drawHero(); }
+  });
+  const setH = m => {
+    hMode = m;
+    document.getElementById('hRaw').classList.toggle('on', m === 'raw');
+    document.getElementById('hChop').classList.toggle('on', m === 'chop');
+    document.getElementById('hAll').classList.toggle('on', m === 'all');
+    paintHPads(); drawHero();
+  };
+  document.getElementById('hRaw').onclick = () => setH('raw');
+  document.getElementById('hChop').onclick = () => setH('chop');
+  document.getElementById('hAll').onclick = () => setH('all');
+  document.getElementById('hPlay').onclick = function() { play(hNotes, this, drawHero, () => hLoop); };
+  document.getElementById('hLoop').onclick = function() { hLoop = !hLoop; this.classList.toggle('on', hLoop); };
+
+  /* 15-effect manual reference entries */
+  const GROUPS = [
+    { id: 'fx-rhythm', title: '節奏', items: [
+      { zh:'切和弦', en:'Chop', desc:'將選區內的和弦依照 16 步或自訂步進格（1–128 步）切分為節奏型。', params:'Rhythm（節奏型）、Rate（速率）、Gate（音長）、Accent（重音）、Max len（音長基準）、Chance（觸發機率）、Swing（搖擺）、Rotate（旋轉）', input:CHORD, lo:56, hi:74,
+        ctrl:{ type:'range', label:'音長', min:20, max:100, step:10, def:70, unit:' %' },
+        out: v => runChop(CHORD, [1,0,0,1,0,0,1,0,0,1,0,0,1,0,1,0], v, 45) },
+      { zh:'琶音', en:'Arp', desc:'將和弦拆解為依序彈奏的單音序列，可展開 6 通道自訂步進格（含八度與細分）。', params:'Order（順序）、Rate（速率）、Gate（音長）、Accent（重音）、Octaves（八度）、Chance（觸發機率）、Swing（搖擺）、Repeat（重複）、Chord（和弦）', input:CHORD, lo:56, hi:84,
+        ctrl:{ type:'select', label:'順序', def:'Up', opts:[['Up','上行'],['Down','下行'],['UpDown','來回']] },
+        out: v => runArp(CHORD, v, 120, 2, 78) },
+      { zh:'連打', en:'Roll', desc:'將每個音符重複觸發直到下一個音符為止；彈跳模式會隨衰減逐步加速，並可依音階移調。', params:'Motion（速度模式）、Rate（速率）、Gate（音長）、Vel contour（力度走向）、End rate（結束速率）、Decay（衰減）、Bounce（彈跳）、Climb（移調）、Depth（深度）', input:[CHORD[0],CHORD[1]], lo:56, hi:74,
+        ctrl:{ type:'select', label:'速度模式', def:'Ball', opts:[['Ball','彈跳'],['Even','均勻']] },
+        out: v => {
+          const o=[]; let t=0, s=v==='Ball'?160:120, k=0;
+          while (t < BAR - 30) { o.push({start:t,len:s*0.66,pitch:60+(k%4===3?4:0),vel:Math.round((v==='Ball'?108:94)*Math.max(0.45,1-k*(v==='Ball'?0.05:0.015))),accent:k===0}); t+=s; if(v==='Ball') s=Math.max(52,s*0.84); k++; }
+          return o;
+        }},
+      { zh:'節奏', en:'Rhythm', desc:'歐幾里得節奏產生器：指定擊數與步數，自動將擊打盡可能平均地分佈在週期內。', params:'Pulses（擊數）、Steps（步數）、Gate（音長）、Rotate（旋轉）', input:CHORD, lo:56, hi:74,
+        ctrl:{ type:'range', label:'擊數', min:1, max:12, step:1, def:5, unit:' 擊' },
+        out: v => runChop(CHORD, euclid(v, 16), 68, 40) },
+      { zh:'速度曲線', en:'Time Warp', desc:'使用預設或手繪曲線整體調整音符的時間疏密，用來做出漸快、漸慢或彈性律動。', params:'Curve（曲線，可手繪）、Cycle（週期）、Depth（深度）、Duration（時值處理）', input:runArp(CHORD,'Up',240,1,80), lo:56, hi:74,
+        ctrl:{ type:'select', label:'曲線', def:'Faster', opts:[['Faster','加快'],['Slower','減慢'],['Arch','拱形']] },
+        out: v => {
+          const m={Faster:[0,360,680,960,1200,1410,1590,1750],Slower:[0,120,270,450,670,940,1250,1580],Arch:[0,160,380,680,1040,1360,1600,1760]}[v];
+          return m.map((t,i)=>({start:t,len:Math.max(60,((m[i+1]??BAR)-t)*0.78),pitch:[60,64,67,71,60,64,67,71][i],vel:86}));
+        }},
+    ]},
+    { id: 'fx-melody', title: '旋律', items: [
+      { zh:'跑音', en:'Run', desc:'在選區起點與終點之間，沿著音階、半音或和弦產生一段連續跑動。', params:'Direction（方向）、Rate（速率）、Gate（音長）、Accel（加減速）、Notes（取音）、Notes out（音符數）、Stride（間隔級數）、Start vel（起始力度）、End vel（結束力度）', input:[{start:0,len:240,pitch:55,vel:70},{start:1680,len:240,pitch:72,vel:105}], lo:52, hi:76,
+        ctrl:{ type:'select', label:'方向', def:'Up', opts:[['Up','上行'],['Down','下行'],['UpDown','來回']] },
+        out: v => {
+          let ps=[55,57,59,60,62,64,65,67,69,71,72];
+          if(v==='Down') ps=ps.slice().reverse();
+          if(v==='UpDown') ps=[55,59,62,65,69,72,69,65,62,59,55];
+          return ps.map((p,i)=>({start:i*(BAR/ps.length),len:(BAR/ps.length)*0.82,pitch:p,vel:60+i*4}));
+        }},
+      { zh:'和弦跟隨', en:'Follow', desc:'參考其他 MIDI 軌或和弦軌，將選區音符吸附到當時發聲的和弦音上；參考軌全程唯讀。', params:'Target（目標）、Direction（方向）、Range（範圍）', input:[{start:0,len:420,pitch:61,vel:88},{start:540,len:420,pitch:66,vel:88},{start:1080,len:700,pitch:68,vel:88}], guide:GUIDE, lo:46, hi:74,
+        ctrl:{ type:'select', label:'對比', def:'on', opts:[['on','吸附後'],['off','原音']] },
+        out: v => v==='off'
+          ? [{start:0,len:420,pitch:61,vel:88,raw:true},{start:540,len:420,pitch:66,vel:88,raw:true},{start:1080,len:700,pitch:68,vel:88,raw:true}]
+          : [{start:0,len:420,pitch:60,vel:88},{start:540,len:420,pitch:67,vel:88},{start:1080,len:700,pitch:69,vel:88,accent:true}] },
+      { zh:'和聲', en:'Harmony', desc:'保留原音符，在其上方或下方疊加三度、六度或八度和聲聲部（自動避開同音衝突）。', params:'Voice（聲部）、Guide（依據）、Velocity（力度）、Target（目標）', input:MELODY, lo:50, hi:76,
+        ctrl:{ type:'select', label:'聲部', def:'-2', opts:[['-2','下三度'],['2','上三度'],['-7','下八度']] },
+        out: v => runHarmony(MELODY, Number(v), 78) },
+      { zh:'低音', en:'Bass', desc:'保留原音符，在下方疊加根音、根五交替、八度跳或經過音低音線。', params:'Style（風格）、Rate（速率）、Gate（音長）、Accent（重音）', input:[{start:0,len:960,pitch:64,vel:86},{start:960,len:960,pitch:69,vel:86}], lo:42, hi:74,
+        ctrl:{ type:'select', label:'風格', def:'Passing', opts:[['Passing','經過音'],['Root','根音'],['Fifths','根五交替'],['Octave','八度跳']] },
+        out: v => runBass([{start:0,len:960,pitch:64,vel:86},{start:960,len:960,pitch:69,vel:86}], v, 240) },
+      { zh:'連接', en:'Connect', desc:'保留原音符，在相鄰音符的空隙中填入過渡經過音，讓旋律或織體更連貫。', params:'Density（密度）、Rate（速率）、Drift（偏移）、Placement（位置）', input:[{start:0,len:360,pitch:60,vel:92},{start:1080,len:600,pitch:67,vel:92}], lo:56, hi:72,
+        ctrl:{ type:'range', label:'密度', min:1, max:3, step:1, def:3, unit:' 音' },
+        out: v => [{start:0,len:360,pitch:60,vel:92},{start:1080,len:600,pitch:67,vel:92}].concat([{start:480,len:140,pitch:62,vel:58,layer:true},{start:720,len:140,pitch:64,vel:64,layer:true},{start:900,len:120,pitch:65,vel:70,layer:true}].slice(0,v)).sort((a,b)=>a.start-b.start) },
+    ]},
+    { id: 'fx-variation', title: '變化', items: [
+      { zh:'局部變奏', en:'Slice', desc:'使用 16 格遮罩選定生效拍塊，只對這些位置執行倒序、重複觸發或 ±12 八度變化。', params:'Active（生效位置）、Width（寬度）、Slice（處理）、Hits（連擊）', input:runChop(CHORD,[1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0],60,30), lo:56, hi:86,
+        ctrl:{ type:'select', label:'處理', def:'+12', opts:[['+12','+12 升八度'],['Retrigger','重複觸發'],['Reverse','倒序/錯位']] },
+        out: v => runSlice(runChop(CHORD,[1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0],60,30), v) },
+      { zh:'輪廓', en:'Shape', desc:'依預設或手繪曲線在選區音域內重新排列音高走勢。', params:'Curve（曲線，可手繪）、Rate（速率）、Density（密度）、Drift（偏移）', input:CHORD, lo:56, hi:74,
+        ctrl:{ type:'select', label:'曲線', def:'Arch', opts:[['Arch','拱形'],['Rise','上行'],['Fall','下行'],['Wave','波浪']] },
+        out: v => ({Arch:[60,64,67,71,71,67,64,60],Rise:[60,60,64,64,67,67,71,71],Fall:[71,71,67,67,64,64,60,60],Wave:[60,67,71,67,60,67,71,64]}[v]).map((p,i)=>({start:i*240,len:190,pitch:p,vel:88})) },
+      { zh:'力度曲線', en:'Velocity', desc:'維持音高與節奏不變，依預設或手繪包絡重塑全鏈音符力度。通常放在最後一張卡。', params:'Curve（曲線，可手繪）、Cycle（週期）、Mix（混合）', input:runChop(CHORD,[1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0],65,0), lo:56, hi:74,
+        ctrl:{ type:'select', label:'曲線', def:'Arch', opts:[['Arch','拱形'],['Rise','上行'],['Fall','下行'],['Wave','波浪']] },
+        out: v => runVelocity(runChop(CHORD,[1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0],65,0), v, 95) },
+      { zh:'重組', en:'Recombine', desc:'對現有音符的音高、力度或時值單獨執行旋轉、倒序或洗牌，可鎖定首尾音符。', params:'Property（重排對象）、Method（方式）、Rotate（旋轉）、Ends（首尾）', input:[{start:0,len:360,pitch:60,vel:90},{start:480,len:240,pitch:64,vel:70},{start:960,len:480,pitch:67,vel:96},{start:1560,len:240,pitch:71,vel:76}], lo:56, hi:74,
+        ctrl:{ type:'select', label:'方式', def:'swap', opts:[['swap','交換中段'],['rev','倒序']] },
+        out: v => v==='swap'
+          ? [{start:0,len:360,pitch:60,vel:90},{start:480,len:240,pitch:67,vel:70},{start:960,len:480,pitch:64,vel:96},{start:1560,len:240,pitch:71,vel:76}]
+          : [{start:0,len:360,pitch:71,vel:90},{start:480,len:240,pitch:67,vel:70},{start:960,len:480,pitch:64,vel:96},{start:1560,len:240,pitch:60,vel:76}] },
+      { zh:'隨機', en:'Seed', desc:'依密度與速率產生可控隨機和弦樂句，可點擊「換一組」重新取樣。', params:'Density（密度）、Rate（速率）、Voices（聲部上限）、Vel spread（力度跨度）', input:CHORD, lo:56, hi:74,
+        ctrl:{ type:'button', label:'換一組', def:1 },
+        out: v => {
+          const o=[]; for(let i=0;i<16;i++) if(rnd(i, v*7)>0.48) o.push({start:i*120,len:95,pitch:[60,64,67,71][Math.floor(rnd(i, v*13+3)*4)],vel:64+Math.round(rnd(i, v*19+11)*46)});
+          return o;
+        }},
+    ]},
+  ];
+
+  const fxDrawers = [];
+  const fxMount = document.getElementById('fxMount');
+  for (const grp of GROUPS) {
+    const h3 = document.createElement('h3'); h3.id = grp.id; h3.textContent = grp.title;
+    fxMount.append(h3);
+    for (const item of grp.items) {
+      let val = item.ctrl.def, notes = item.out(val);
+      const div = document.createElement('div'); div.className = 'fx-entry';
+      div.innerHTML = `
+        <div class="fx-entry-head">
+          <h4>${item.zh}</h4>
+          <span class="en">${item.en}</span>
+          <span class="sp"></span>
+          <button type="button" class="play-fx">試聽</button>
+        </div>
+        <p>${item.desc}</p>
+        <div class="fx-inline"></div>
+        <div class="roll-frame"><canvas width="760" height="62"></canvas></div>
+        <div class="fx-params">參數：${item.params}</div>`;
+      const cv = div.querySelector('canvas');
+      const pb = div.querySelector('.play-fx');
+      const ib = div.querySelector('.fx-inline');
+      const draw = (head = -1) => drawRoll(cv, item.input, notes, { height: 62, lo: item.lo, hi: item.hi, velH: 12, guide: item.guide, head });
+      const upd = v => { val = v; notes = item.out(val); draw(); };
+      const c = item.ctrl;
+      if (c.type === 'select') {
+        const lb = document.createElement('span'); lb.textContent = c.label;
+        const sl = document.createElement('select');
+        c.opts.forEach(([v, t]) => { const o = document.createElement('option'); o.value=v; o.textContent=t; if(v===c.def) o.selected=true; sl.append(o); });
+        sl.onchange = () => upd(sl.value);
+        ib.append(lb, sl);
+      } else if (c.type === 'range') {
+        const lb = document.createElement('span'); lb.textContent = c.label;
+        const rg = document.createElement('input'); rg.type='range'; rg.min=c.min; rg.max=c.max; rg.step=c.step; rg.value=c.def;
+        const vv = document.createElement('span'); vv.className='val'; vv.textContent=`${c.def}${c.unit}`;
+        rg.oninput = () => { vv.textContent=`${rg.value}${c.unit}`; upd(Number(rg.value)); };
+        ib.append(lb, rg, vv);
+      } else {
+        const db = document.createElement('button'); db.type='button'; db.textContent=c.label;
+        db.onclick = () => upd(val + 1);
+        ib.append(db);
+      }
+      pb.onclick = () => play(() => notes, pb, draw, () => false);
+      fxDrawers.push(draw);
+      fxMount.append(div);
+    }
+  }
+
+  /* Chain workbench */
+  const OPTS = {
+    chop: { name:'切和弦', def:()=>({bits:[1,0,0,1,0,0,1,0,0,1,0,0,1,0,1,0], gate:70, accent:45}) },
+    arp: { name:'琶音', def:()=>({order:'Up', octaves:2}) },
+    harmony: { name:'和聲', def:()=>({voice:-2, level:80}) },
+    slice: { name:'局部變奏', def:()=>({mode:'+12'}) },
+    bass: { name:'低音', def:()=>({style:'Passing'}) },
+    velocity: { name:'力度曲線', def:()=>({curve:'Arch', mix:92}) },
+  };
+  let bs = {
+    slots: [{id:'chop',p:OPTS.chop.def(),bp:false},{id:'velocity',p:OPTS.velocity.def(),bp:false}],
+    feel: {t:10,l:15,v:15}, dry:false, loop:false,
+  };
+  const RECIPES = {
+    groove: () => [{id:'chop',p:OPTS.chop.def(),bp:false},{id:'velocity',p:{curve:'Arch',mix:92},bp:false}],
+    arp: () => [{id:'arp',p:{order:'Up',octaves:1},bp:false},{id:'harmony',p:{voice:-2,level:78},bp:false},{id:'velocity',p:{curve:'Rise',mix:85},bp:false}],
+    bass: () => [{id:'chop',p:{bits:[1,0,0,0,1,0,1,0,1,0,0,0,1,0,1,0],gate:65,accent:50},bp:false},{id:'slice',p:{mode:'+12'},bp:false},{id:'bass',p:{style:'Passing'},bp:false}],
+  };
+  function computeBench() {
+    let n = CHORD.map(x => ({ ...x }));
+    if (bs.dry) return n.map(x => ({ ...x, raw: true }));
+    for (const s of bs.slots) {
+      if (s.bp) continue;
+      if (s.id === 'chop') n = runChop(n, s.p.bits, s.p.gate, s.p.accent);
+      else if (s.id === 'arp') n = runArp(n, s.p.order, 120, s.p.octaves, 80);
+      else if (s.id === 'harmony') n = runHarmony(n, s.p.voice, s.p.level);
+      else if (s.id === 'slice') n = runSlice(n, s.p.mode);
+      else if (s.id === 'bass') n = runBass(n, s.p.style, 240);
+      else if (s.id === 'velocity') n = runVelocity(n, s.p.curve, s.p.mix);
+    }
+    if (bs.feel.t || bs.feel.l || bs.feel.v) {
+      n = n.map((x, i) => ({
+        ...x,
+        start: Math.max(0, Math.min(BAR - 20, x.start + (rnd(i,1)*2-1)*28*(bs.feel.t/100))),
+        len: Math.max(20, Math.min(BAR - x.start, x.len * (1 + (rnd(i,2)-0.5)*(bs.feel.l/100)))),
+        vel: Math.max(15, Math.min(127, Math.round(x.vel + (rnd(i,3)*2-1)*26*(bs.feel.v/100)))),
+      }));
+    }
+    return n;
+  }
+  const wbCv = document.getElementById('wbCv');
+  const drawBench = (head = -1) => {
+    const out = computeBench();
+    drawRoll(wbCv, CHORD, out, { height: 214, lo: 44, hi: 84, labels: true, velH: 30, head, showInput: !bs.dry });
+    document.getElementById('wbCount').textContent = `${CHORD.length} → ${out.length} 音`;
+  };
+  function renderBench() {
+    const root = document.getElementById('wbSlots'); root.innerHTML = '';
+    const many = bs.slots.length > 1;
+    bs.slots.forEach((s, i) => {
+      const box = document.createElement('div'); box.className = 'slot' + (s.bp ? ' muted' : '');
+      const top = document.createElement('div'); top.className = 'slot-top';
+      const idx = document.createElement('span'); idx.className = 'slot-n'; idx.textContent = i + 1;
+      const sel = document.createElement('select');
+      for (const [k, v] of Object.entries(OPTS)) { const o = document.createElement('option'); o.value=k; o.textContent=v.name; if(k===s.id) o.selected=true; sel.append(o); }
+      sel.onchange = () => { s.id = sel.value; s.p = OPTS[s.id].def(); renderBench(); };
+      const sp = document.createElement('span'); sp.className = 'sp';
+      const bp = document.createElement('button'); bp.type='button'; bp.textContent = s.bp ? '已旁通' : '旁通'; if (!s.bp) bp.className = 'on';
+      bp.onclick = () => { s.bp = !s.bp; renderBench(); };
+      top.append(idx, sel, sp, bp);
+      if (many) {
+        const up = document.createElement('button'); up.type='button'; up.textContent='↑'; up.disabled = i===0;
+        up.onclick = () => { [bs.slots[i-1], bs.slots[i]] = [bs.slots[i], bs.slots[i-1]]; renderBench(); };
+        const dn = document.createElement('button'); dn.type='button'; dn.textContent='↓'; dn.disabled = i===bs.slots.length-1;
+        dn.onclick = () => { [bs.slots[i+1], bs.slots[i]] = [bs.slots[i], bs.slots[i+1]]; renderBench(); };
+        const rm = document.createElement('button'); rm.type='button'; rm.textContent='×';
+        rm.onclick = () => { bs.slots.splice(i,1); renderBench(); };
+        top.append(up, dn, rm);
+      }
+      box.append(top);
+      const cs = document.createElement('div'); cs.className = 'slot-ctrls';
+      const addRange = (label, key, min, max, step, unit) => {
+        const d = document.createElement('div'); d.className = 'p-item';
+        const lb = document.createElement('label'); lb.innerHTML = `<span>${label}</span><span>${s.p[key]}${unit}</span>`;
+        const r = document.createElement('input'); r.type='range'; r.min=min; r.max=max; r.step=step; r.value=s.p[key];
+        r.oninput = () => { s.p[key] = Number(r.value); lb.lastChild.textContent = `${s.p[key]}${unit}`; drawBench(); };
+        d.append(lb, r); cs.append(d);
+      };
+      const addSel = (label, key, opts) => {
+        const d = document.createElement('div'); d.className = 'p-item';
+        const lb = document.createElement('label'); lb.textContent = label;
+        const sl = document.createElement('select');
+        opts.forEach(([v, t]) => { const o = document.createElement('option'); o.value=v; o.textContent=t; if(String(v)===String(s.p[key])) o.selected=true; sl.append(o); });
+        sl.onchange = () => { s.p[key] = isNaN(sl.value) ? sl.value : Number(sl.value); drawBench(); };
+        d.append(lb, sl); cs.append(d);
+      };
+      if (s.id === 'chop') {
+        const pw = document.createElement('div'); pw.className = 'p-full';
+        const st = document.createElement('div'); st.className = 'step-row';
+        renderPads(st, s.p.bits, () => renderBench());
+        pw.append(st); cs.append(pw);
+        addRange('音長','gate',20,100,5,' %'); addRange('重音','accent',0,100,5,' %');
+      } else if (s.id === 'arp') { addSel('順序','order',[['Up','上行'],['Down','下行'],['UpDown','來回']]); addRange('八度','octaves',1,2,1,''); }
+      else if (s.id === 'harmony') { addSel('聲部','voice',[[-2,'下三度'],[2,'上三度'],[-7,'下八度']]); addRange('力度','level',30,110,5,' %'); }
+      else if (s.id === 'slice') { addSel('處理','mode',[['+12','升八度'],['Retrigger','連擊'],['Reverse','錯位']]); }
+      else if (s.id === 'bass') { addSel('風格','style',[['Root','根音'],['Fifths','根五'],['Octave','八度跳'],['Passing','經過音']]); }
+      else if (s.id === 'velocity') { addSel('曲線','curve',[['Rise','上行'],['Fall','下行'],['Arch','拱形'],['Wave','波浪']]); addRange('混合','mix',0,100,5,' %'); }
+      box.append(cs); root.append(box);
+    });
+    const addB = document.getElementById('wbAdd');
+    addB.disabled = bs.slots.length >= 4;
+    addB.textContent = bs.slots.length >= 4 ? '已滿 4 個' : '+ 新增效果';
+    drawBench();
+  }
+  document.querySelectorAll('.recipe').forEach(b => {
+    b.onclick = () => {
+      document.querySelectorAll('.recipe').forEach(x => x.classList.toggle('on', x === b));
+      bs.slots = RECIPES[b.dataset.r](); bs.dry = false; document.getElementById('wbDry').classList.remove('on'); renderBench();
+    };
+  });
+  document.getElementById('wbDry').onclick = function() { bs.dry = !bs.dry; this.classList.toggle('on', bs.dry); drawBench(); };
+  document.getElementById('wbPlay').onclick = function() { play(computeBench, this, drawBench, () => bs.loop); };
+  document.getElementById('wbLoop').onclick = function() { bs.loop = !bs.loop; this.classList.toggle('on', bs.loop); };
+  document.getElementById('wbAdd').onclick = () => {
+    if (bs.slots.length >= 4) return;
+    const next = Object.keys(OPTS).find(k => !bs.slots.some(s => s.id === k)) || 'harmony';
+    bs.slots.push({ id: next, p: OPTS[next].def(), bp: false }); renderBench();
+  };
+  for (const [id, k, lab] of [['fT','t','fTV'],['fL','l','fLV'],['fV','v','fVV']]) {
+    document.getElementById(id).oninput = e => { bs.feel[k] = Number(e.target.value); document.getElementById(lab).textContent = `${bs.feel[k]} %`; drawBench(); };
+  }
+
+  const drawAll = () => { paintHPads(); drawHero(); fxDrawers.forEach(fn => fn()); renderBench(); };
+  window.addEventListener('resize', () => { drawHero(); fxDrawers.forEach(fn => fn()); drawBench(); });
+  drawAll();
+})();
+</script>
+</body>
+</html>

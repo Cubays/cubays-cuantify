@@ -50,6 +50,7 @@ inline uint64_t idOf(const void* handle) { return static_cast<uint64_t>(reinterp
 // 16.0.10.208 (the map symbol where the map has one, else the RVA), and the global Length Quantize value exists with a
 // stock maximum. Each distinct (RTTI class, sub-object) vtable is looked up once per call. Each miss is logged (one line
 // naming the entry, then the "inactive: ..." line); false = nothing was installed or changed, the mod stays inactive.
+// The one exception: the two Snap Pitch Editing slots. A miss there is one warning and me::scaleSnapOn answers false.
 bool init(const CuHost* host);
 
 // Installs every hook of the table, in table order, on the handlers the category units were given (setHandlers of

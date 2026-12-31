@@ -7,9 +7,20 @@ if(NOT CUBAYS_ROOT)
 endif()
 include("${CUBAYS_ROOT}/cmake/CubaysMod.cmake")
 
+# Note effects: every file of the folder belongs to it, so an effect is one new file and its line in effects.cpp.
+file(GLOB effect_sources CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/effects/*.cpp")
+
 cubays_add_mod(cuantify SOURCES
+  ${effect_sources}
   src/cuantify.cpp
+  src/cuantify_history.cpp
   src/cuantify_logic.cpp
+  src/cuantify_range.cpp
+  src/effects_listening.cpp
+  src/effects_notes.cpp
+  src/effects_popup.cpp
+  src/effects_session.cpp
+  src/ghost_notes.cpp
   # Cubase adapter: every Cubase internal the mod uses (one unit per category, one touchpoint table)
   src/cubase/adapter.cpp
   src/cubase/touchpoints.cpp
@@ -18,6 +29,8 @@ cubays_add_mod(cuantify SOURCES
   src/cubase/midi_insert.cpp
   src/cubase/paint.cpp
   src/cubase/event_resize.cpp
+  src/cubase/range_midi.cpp
+  src/cubase/range_tool.cpp
 )
 
 # Standalone pure-logic self-test (zero Cubase dependency). It also checks that cubase.json (the touchpoint table in the
@@ -29,7 +42,11 @@ cubays_add_mod(cuantify SOURCES
 set(core_source "${CMAKE_CURRENT_SOURCE_DIR}/../../Cubays/loader")
 set(core_map "${core_source}/src/symbols.cpp")
 add_executable(cuantify-selftest EXCLUDE_FROM_ALL
+  ${effect_sources}
+  src/cuantify_effects_selftest.cpp
+  src/cuantify_history.cpp
   src/cuantify_logic.cpp
+  src/cuantify_range.cpp
   src/cuantify_selftest.cpp
   src/cubase/touchpoints.cpp
   src/cubase/touchpoints_json.cpp

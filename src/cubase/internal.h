@@ -3,6 +3,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <cubays/internals.hpp>
 #include "adapter.h"
 #include "touchpoints.h"
@@ -11,6 +12,7 @@ namespace cuantify::cubase::detail {
 
 extern const CuHost* g_host;     // set by init(); the adapter logs through it
 extern DWORD         g_lastFault;
+extern bool          g_scaleSlotsOk; // set by init(): the two Snap Pitch Editing slots hold what they held on the verified build
 
 using cubays::native::isExactClass;
 using cubays::native::isTypeOf;
@@ -34,6 +36,7 @@ inline void* subobject(void* obj, size_t off) { return static_cast<char*>(obj) +
 
 bool isExecutablePtr(const void* p);
 bool checkVtableSlot(const void* vt, size_t slot, const char* what);
+const void* vtableOnce(const char* rtti, uint32_t sub);   // found once per init()
 
 // One hook of a category unit: the map symbol, the unit's detour and the variable that receives the original.
 struct HookBinding {
@@ -91,5 +94,20 @@ struct Resolved {
     void* measureText;        // DrawDevice::measureText
 };
 extern Resolved g_sym;
+
+// MTimePos with a settable value (default ctor = project time base, the one pixelToTime hands out).
+struct TimePos {
+    alignas(16) unsigned char buf[tp::kTimePosBytes];
+    TimePos()
+    {
+        std::memset(buf, 0, sizeof buf);
+        reinterpret_cast<void* (__fastcall*)(void*)>(g_sym.timePosCtor)(buf);
+    }
+    explicit TimePos(double v) : TimePos() { value() = v; }
+    ~TimePos() { reinterpret_cast<void (__fastcall*)(void*)>(g_sym.timePosDtor)(buf); }
+    double& value() { return *reinterpret_cast<double*>(buf + tp::kOffTimePosValue); }
+    TimePos(const TimePos&) = delete;
+    TimePos& operator=(const TimePos&) = delete;
+};
 
 } // namespace cuantify::cubase::detail

@@ -30,12 +30,18 @@ int32_t contextCount(Viewer* v);                     // parts the viewer shows (
 TimeScale* timeScale(Viewer* v);                     // may be null
 bool       pixelToTime(TimeScale* s, int32_t x, double& outProjTime);
 bool       hitTestNote(Viewer* v, const int32_t* ptXY);                        // an event is under the point
+Note*      noteAt(Viewer* v, const int32_t* ptXY);                             // the MMidiNote under the point, or null
 EditCtx*   contextAtPoint(Viewer* v, double rawTime, int32_t rowPitch);        // the part under the pointer, may be null
 int32_t    yToPitch(Viewer* v, int32_t y);                                     // displayed pitch row (zoom + folding)
 int32_t    yToPitchSnapped(Viewer* v, int32_t y, double projTime);            // with the Scale Assistant snap
 int32_t    pitchBottomY(Viewer* v, int32_t displayPitch);
 double     snapPosition(Viewer* v, double rawTime, int32_t y);                // the viewer's own snap
 int32_t    transposeOffset(Viewer* v, EditCtx* ctx, double projTime);         // display offset at that time
+// Scale Assistant > Snap Pitch Editing. A fault in either call is logged once and switches both off for the session.
+bool       scaleSnapOn(Viewer* v);                                             // the option is on (one value per project)
+// One displayed pitch, already moved by `delta`, put on the scale at that project time (Chord Track included), searched in the
+// direction of delta. False = no answer. Near 0 / 127 Cubase wraps by octaves: the caller checks range and direction.
+bool       scaleSnapPitch(Viewer* v, int32_t& pitch, double projTime, int32_t delta);
 void       invalidate(Viewer* v, const PxRect& r);                             // repaint request; never from inside a paint
 
 // One translucent note to draw (plain values: kept across frames, turned into pixels at paint time).

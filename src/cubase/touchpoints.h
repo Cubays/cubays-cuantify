@@ -29,6 +29,7 @@ constexpr size_t kVslotViewerPostSelChg      = 124;  // +0x3E0 PMidiViewer::post
 constexpr size_t kVslotViewerHitTest         = 133;  // +0x428 MTimeView::hitTest(const Point*) -> MEvent*
 constexpr size_t kVslotViewerGetInsLen       = 270;  // +0x870 PMidiViewer::getInsertLength(...)
 constexpr size_t kVslotHolderGetEventCtx     = 3;    // +0x18  (PMidiViewer + 0x138)::getContextForEvent(ev, 0)
+constexpr size_t kVslotHolderGetSel          = 20;   // +0xA0  MEditUnit (view + 0x138, the Score's controller + 0x20): the view's selection or null
 constexpr size_t kVslotSnaIsActive           = 15;   // +0x78  ISNAEditLayer::isActive() -> uint8_t
 constexpr size_t kVslotManipPhase            = 30;   // +0xF0  GManipulator::getPhase() (1=down, 2=move, else=up)
 constexpr size_t kVslotInfoHostGetView       = 13;   // +0x68  *(MEventInfoController + 0x48)::getTimeView()
@@ -86,6 +87,25 @@ constexpr size_t kVslotAdapterFeedbackOn     = 14;   // +0x70  MidiViewerAdapter
 constexpr size_t kVslotStringText            = 3;    // +0x18  FString: const char16_t* of its text
 constexpr size_t kVslotSchemeFont            = 29;   // +0xE8  UScheme::font(int32_t index) -> UFont* (borrowed)
 
+// 1.2.2 group stamp follows Snap Pitch Editing: PKeyEditViewer slots (checked against their RVAs at start; a miss switches only this off)
+constexpr size_t kVslotViewerScaleSnapOn     = 274;  // +0x890 () -> uint8: Snap Pitch Editing of the project's Scale Assistant is on
+constexpr size_t kVslotViewerScaleSnapPitch  = 275;  // +0x898 (int32* pitch already moved, double project time, int32 delta, uint8 prefer down) -> uint8
+
+// 1.2.2 Range Selection tool limited to pitches (range_tool.cpp; checked by its own start(), a miss switches only that part off)
+constexpr size_t kVslotRangeStale            = 45;   // +0x168 PRangeSelection: the events it holds must be counted again
+constexpr size_t kVslotListClear             = 32;   // +0x100 CmLinkedList::removeAll() (releases owned items)
+constexpr size_t kVslotFilterDelete          = 0;    // +0x00  MEventFilter: deleting destructor (flags)
+constexpr size_t kVslotFilterAccept          = 1;    // +0x08  MEventFilter: accept(MEvent*) -> uint8_t
+constexpr size_t kVslotRangeEvents           = 39;   // +0x138 PRangeSelection: new iterator over the events it holds
+constexpr size_t kVslotViewerSnapManip       = 188;  // +0x5E0 view: snaps a time for a drag (MTimePos*, int32 y, manipulator, int32 0) -> uint8_t
+constexpr size_t kVslotListIterDelete        = 0;    // +0x00  iterator of a linked list: deleting destructor (flags)
+constexpr size_t kVslotListIterDone          = 1;    // +0x08  () -> uint8_t
+constexpr size_t kVslotListIterNext          = 2;    // +0x10  () -> the item, and one step on
+constexpr size_t kVslotFilterCount           = 2;    // +0x10  (MEventMacroOrFilter + 8)::count() -> int32_t
+constexpr size_t kVslotFilterAt              = 10;   // +0x50  (MEventMacroOrFilter + 8)::at(int32_t) -> MEventFilter**
+constexpr size_t kVslotIteratorFilter        = 40;   // +0x140 event iterator of an edit: getFilter()
+constexpr size_t kVslotArgsObject            = 1;    // +0x08  (message + 0x18)::getObject(const char* name)
+
 // PKeyEditViewer slots of the ghost hooks that are checked against their RVAs only (not called by slot).
 constexpr size_t kVslotViewerDtor            = 4;
 constexpr size_t kVslotViewerOnMouseDown     = 44;
@@ -103,6 +123,7 @@ constexpr size_t kOffLengthSnapIdx           = 0x10;  // PMidiLengthSnap::value 
 
 constexpr size_t kOffViewerActiveTool        = 0x50;  // PKeyEditViewer::activeTool (GTool*)
 constexpr size_t kOffViewerFlags             = 0x60;  // PMidiViewer::flags (uint32; 0x200000 = transpose display)
+constexpr uint32_t kViewerFlagInPlace        = 0x100000u; // PMidiViewer::flags bit: the range is painted through the view around it (In-Place Editor)
 constexpr uint32_t kViewerFlagTranspose      = 0x200000u; // PMidiViewer::flags bit: the viewer shows transposed pitches
 constexpr size_t kOffViewerEditCtxHolder     = 0x138; // PMidiViewer + 0x138 -> embedded MEditContext holder subobject
 constexpr size_t kOffViewerCtxList           = 0x140; // PMidiViewer + 0x140 -> embedded edit-context list subobject (count = vslot 26)
@@ -189,6 +210,32 @@ constexpr size_t kOffLenCmdPart              = 0x58;  // MLengthCommand::part (M
 constexpr size_t kOffVertCmdNote             = 0x28;  // MMidiCVerticalCommand::note (MMidiNote*)
 constexpr size_t kOffVertCmdPart             = 0x30;  // MMidiCVerticalCommand::part (MMidiPart*)
 
+constexpr size_t kOffViewerRangeFilter       = 0x3C0; // PMidiViewer -> MEventMacroOrFilter*: the events of its range
+constexpr size_t kOffFilterList              = 0x08;  // MEventMacroOrFilter -> embedded array of MEventFilter*
+constexpr size_t kOffClassFilterName         = 0x08;  // MEventClassFilter -> const char* class name
+constexpr size_t kOffScoreEventType          = 0xA8;  // MScoreEvent: uint8, its kind
+constexpr uint8_t kScoreEventLyric           = 0x3E;  // MScoreEvent kind: a lyric
+constexpr size_t kOffRangeState              = 0x10;  // PRangeSelection: int32, 1 = empty, 2 = a span
+constexpr size_t kOffRangeView               = 0x20;  // PRangeSelection -> its view, as the sub-object at view + 0x38
+constexpr size_t kOffViewSubobj              = 0x38;  // see kOffRangeView
+constexpr size_t kOffRangeStart              = 0x38;  // PRangeSelection: start (MTimePos at 0x28, its value)
+constexpr size_t kOffRangeEnd                = 0x68;  // PRangeSelection: end (MTimePos at 0x58, its value)
+constexpr size_t kOffRangeRowProvider        = 0x88;  // PRangeSelection -> track rows (null in a MIDI editor)
+constexpr size_t kOffManipPhase              = 0x60;  // GManipulator: int32, 1 = down, 2 = the button is held, 3 = up
+constexpr int32_t kManipPhaseUp              = 3;     // see kOffManipPhase
+constexpr size_t kOffManipFrom               = 0xA8;  // PRangeSelectManipulator: pressed time, snapped (MTimePos)
+constexpr size_t kOffManipTo                 = 0xD8;  // PRangeSelectManipulator: time of the pointer (MTimePos); free while start and end are held
+constexpr size_t kOffDisplaysNotes           = 0x08;  // MidiRangeDisplays: uint8, the note display is in the range (0x10: the lanes, by index)
+constexpr size_t kOffManipMode               = 0x110; // PRangeSelectManipulator: mode bits
+constexpr uint32_t kManipExtend              = 1;     // mode bit: the range that is there is changed, not replaced
+constexpr uint32_t kManipKeepSpan            = 3;     // extend, and leave start and end alone
+constexpr size_t kRangeManipBytes            = 0x120; // sizeof(PRangeSelectManipulator)
+constexpr size_t kOffToolOptions             = 0x28;  // GTool -> embedded CmLinkedList of its options
+constexpr size_t kOffToolValue               = 0x50;  // GTool: int32, value of the chosen option
+constexpr size_t kOffToolHover               = 0x68;  // PRangeSelectTool: uint32, what the pointer is over
+constexpr uint32_t kToolHoverEdge            = 8;     // hover bit: the start or end of the range
+constexpr size_t kOffMessageArgs             = 0x18;  // GUI message -> its arguments
+
 // The MSelection::ChangeEvent listener the mod builds (ITChangeListener<MSelection::ChangeEvent>; the list calls vt[0]).
 constexpr size_t kOffChangeEventSender       = 0x00;  // MSelection::ChangeEvent::sender (FObject*: the view whose selection changed)
 constexpr size_t kVslotSelListenerOnChange   = 0;     // listener onChange(this, const ChangeEvent*)
@@ -233,6 +280,9 @@ enum class Check : uint8_t {
     Vtable,       // vtable(rtti, sub) is not null (RTTI rows, through the VSlot rows that use them)
     SlotExec,     // the slot of that vtable points to executable memory
     SlotRvaMatch, // the slot holds module base + rva
+    SlotRvaFeature, // as SlotRvaMatch, but a miss switches only the one feature off that uses the slot
+    PatternFeature,  // as Pattern, SlotExec: checked by the one part that uses the entry (range_tool), which stays off on a miss
+    SlotExecFeature,
     SlotSymMatch, // the slot holds resolve(symbol)
     FirstUse,     // checked once on first use (logs a warning and falls back)
     Answer,       // a class name: isTypeOf answers false for a name that is gone (the feature then does nothing)
@@ -246,10 +296,11 @@ struct Touchpoint {
     const char* name;      // core-map style: Class::method, Class.field, Class.vslot.name, Class.size
     uint8_t     rung;      // MODS.md anchor ladder: 1 public API .. 6 raw number
     Check       check;
-    const char* category;  // adapter unit: events, midi_editor, midi_insert, paint, event_resize
+    const char* category;  // adapter unit: events, midi_editor, midi_insert, paint, event_resize, range_tool
     const char* user;      // adapter function(s) that use it
     // values
-    uint32_t    rva;       // symbols / SlotSym: the core map's RVA on 16.0.10.208 (reference); SlotRva: the expected RVA
+    uint32_t    rva;       // symbols / SlotSym: the core map's RVA on 16.0.10.208 (reference); SlotRva: the expected RVA;
+                           // PatternFeature, Rtti: where to look first (0 = look it up)
     const char* sig;       // symbols: the core map's signature (? = displacement); else nullptr
     int32_t     adjust;    // symbols: the map's adjust (Call: offset of the call inside the signature)
     int32_t     dispAt;    // Global: displacement position inside the instruction

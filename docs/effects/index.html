@@ -1,0 +1,1061 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cuantify Note Effects — User Manual</title>
+<style>
+:root{
+  --side:#161719;
+  --bg:#1c1e21;
+  --inset:#151618;
+  --ctrl:#25282d;
+  --ctrl-hover:#2f3339;
+  --rule:#2e3238;
+  --text:#e2e5e9;
+  --muted:#949ba4;
+  --dim:#6c737c;
+  --accent:#4a8ec7;
+  --brass:#cc8a3c;
+  --green:#5aa382;
+  --font:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  --mono:ui-monospace,SFMono-Regular,Consolas,monospace;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{
+  margin:0;
+  background:var(--bg);
+  color:var(--text);
+  font:14.5px/1.68 var(--font);
+  display:grid;
+  grid-template-columns:236px minmax(0,1fr);
+  min-height:100vh;
+}
+
+/* Left manual navigation rail (Live / Bitwig style) */
+aside{
+  position:sticky;
+  top:0;
+  height:100vh;
+  overflow-y:auto;
+  background:var(--side);
+  border-right:1px solid var(--rule);
+  padding:22px 18px 28px;
+  font-size:13px;
+}
+.doc-title{
+  font-weight:650;
+  font-size:14.5px;
+  color:#f0f2f5;
+  margin-bottom:2px;
+}
+.doc-ver{
+  font:11.5px var(--mono);
+  color:var(--dim);
+  margin-bottom:8px;
+}
+.lang-switch{
+  display:flex;
+  align-items:center;
+  gap:4px;
+  flex-wrap:wrap;
+  font-size:11.5px;
+  color:var(--dim);
+  margin-bottom:18px;
+}
+.lang-switch a{
+  padding:1px 5px;
+  border-radius:2px;
+  color:var(--muted);
+  text-decoration:none;
+}
+.lang-switch a:hover{color:var(--text);background:rgba(255,255,255,.05)}
+.lang-switch a.active{
+  color:var(--text);
+  background:rgba(74,142,199,.16);
+  font-weight:600;
+}
+aside nav{display:flex;flex-direction:column;gap:2px}
+aside .nav-sec{
+  font-size:11px;
+  color:var(--dim);
+  letter-spacing:.04em;
+  margin:14px 0 4px;
+  padding-left:8px;
+}
+aside nav a{
+  display:block;
+  padding:4px 8px;
+  color:var(--muted);
+  text-decoration:none;
+  border-left:2px solid transparent;
+  border-radius:0 3px 3px 0;
+}
+aside nav a:hover{color:var(--text);background:rgba(255,255,255,.03)}
+aside nav a.sub{padding-left:18px;font-size:12.5px}
+aside nav a.active{color:var(--text);border-left-color:var(--accent);background:rgba(74,142,199,.08)}
+
+/* Main calm single-column manual */
+main{
+  min-width:0;
+  padding:38px 56px 84px;
+}
+article{max-width:780px}
+
+h1{
+  font-size:28px;
+  font-weight:650;
+  line-height:1.25;
+  margin:0 0 10px;
+  letter-spacing:-.01em;
+  color:#f2f4f7;
+}
+h2{
+  font-size:20px;
+  font-weight:650;
+  line-height:1.3;
+  margin:52px 0 10px;
+  padding-bottom:8px;
+  border-bottom:1px solid var(--rule);
+  color:#eef0f3;
+}
+h3{
+  font-size:15.5px;
+  font-weight:650;
+  margin:28px 0 6px;
+  color:#eef0f3;
+}
+p{margin:0 0 12px;color:#cfd4da}
+p.lead{font-size:15.5px;color:var(--muted);margin-bottom:22px}
+ul,ol{margin:0 0 14px;padding-left:20px;color:#cfd4da}
+li{margin:5px 0}
+strong{color:#eef0f3;font-weight:600}
+kbd{
+  font:11.5px/1 var(--mono);
+  background:var(--ctrl);
+  border:1px solid #3f454d;
+  border-radius:3px;
+  padding:2px 5px;
+  color:var(--text);
+}
+code{
+  font:12.5px var(--mono);
+  color:#d0d7df;
+  background:var(--inset);
+  padding:1px 4px;
+  border-radius:2px;
+}
+
+/* Flat manual controls */
+button{
+  font:12.5px var(--font);
+  color:var(--text);
+  background:var(--ctrl);
+  border:1px solid #3a3f47;
+  border-radius:3px;
+  padding:4px 10px;
+  cursor:pointer;
+}
+button:hover:not(:disabled){background:var(--ctrl-hover);border-color:#505761}
+button:disabled{opacity:.38;cursor:default}
+button.on{background:#244866;border-color:var(--accent);color:#f3f8fc}
+button.playing{background:var(--accent);border-color:var(--accent);color:#0e1217;font-weight:600}
+select{
+  font:12.5px var(--font);
+  color:var(--text);
+  background:var(--inset);
+  border:1px solid #3a3f47;
+  border-radius:3px;
+  padding:3px 6px;
+}
+input[type=range]{accent-color:var(--accent);cursor:pointer;margin:0;vertical-align:middle}
+
+/* Figures & screenshots */
+figure{margin:18px 0 24px}
+.shot{
+  background:var(--inset);
+  border:1px solid var(--rule);
+  padding:12px;
+}
+.shot img{display:block;max-width:100%;height:auto;margin:0 auto}
+figcaption{
+  margin-top:7px;
+  font-size:12.5px;
+  color:var(--muted);
+}
+figcaption b{color:var(--text);font-weight:600}
+
+.callout{
+  margin:14px 0 18px;
+  padding:10px 14px;
+  border-left:2px solid var(--accent);
+  background:var(--inset);
+  font-size:13.5px;
+  color:#c5cbd3;
+}
+
+/* Quiet interactive strips (no nested card soup) */
+.fig-bar{
+  display:flex;
+  align-items:center;
+  gap:6px;
+  flex-wrap:wrap;
+  margin-bottom:8px;
+  font-size:12.5px;
+}
+.fig-bar .sp{flex:1}
+.roll-frame{
+  border:1px solid var(--rule);
+  background:var(--inset);
+}
+canvas{display:block;width:100%}
+.step-row{
+  display:grid;
+  grid-template-columns:repeat(16,minmax(0,1fr));
+  gap:2px;
+  margin-top:6px;
+}
+.pad{
+  height:16px;
+  padding:0;
+  border:0;
+  border-radius:1px;
+  background:#2a2e34;
+  font:9.5px/1 var(--mono);
+  color:#6c737c;
+}
+.pad.alt{background:#24272c}
+.pad.on{background:var(--accent);color:#0f141a;font-weight:600}
+.pad.on.acc{background:var(--brass);color:#17120a;font-weight:700}
+
+.legend{
+  display:flex;
+  gap:14px;
+  font-size:12px;
+  color:var(--dim);
+  margin-top:6px;
+  flex-wrap:wrap;
+}
+.legend i{display:inline-block;width:10px;height:6px;margin-right:4px;vertical-align:0}
+
+/* Reference effect entries — pure manual style (no outer boxes) */
+.fx-entry{
+  padding:18px 0;
+  border-bottom:1px solid var(--rule);
+}
+.fx-entry:last-child{border-bottom:0}
+.fx-entry-head{
+  display:flex;
+  align-items:baseline;
+  gap:8px;
+  margin-bottom:4px;
+  flex-wrap:wrap;
+}
+.fx-entry-head h4{margin:0;font-size:15.5px;font-weight:650;color:#eef0f3}
+.fx-entry-head .sp{flex:1}
+.fx-entry p{margin:0 0 8px;font-size:14px;color:#c7cdd5}
+.fx-inline{
+  display:flex;
+  align-items:center;
+  gap:10px;
+  margin-bottom:7px;
+  font-size:12.5px;
+  color:var(--muted);
+  flex-wrap:wrap;
+}
+.fx-inline .val{font:12px var(--mono);color:var(--text);min-width:34px}
+.fx-inline input[type=range]{width:120px}
+.fx-params{margin-top:6px;font-size:12.5px;color:var(--dim)}
+
+/* Minimal flat chain workbench */
+.wb{
+  border-top:1px solid var(--rule);
+  border-bottom:1px solid var(--rule);
+  padding:14px 0 16px;
+  margin:14px 0 22px;
+}
+.wb-grid{
+  display:grid;
+  grid-template-columns:minmax(0,1fr) minmax(0,1fr);
+  gap:24px;
+  align-items:start;
+  margin-top:10px;
+}
+.slot{
+  border-top:1px solid var(--rule);
+  padding:8px 0 10px;
+}
+.slot:last-child{border-bottom:1px solid var(--rule)}
+.slot.muted{opacity:.42}
+.slot-top{display:flex;align-items:center;gap:6px;margin-bottom:6px}
+.slot-n{font:600 12px var(--mono);color:var(--dim);width:14px}
+.slot-top .sp{flex:1}
+.slot-top button{padding:2px 6px;font-size:11.5px}
+.slot-ctrls{
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:6px 12px;
+  padding-left:20px;
+  font-size:12px;
+  color:var(--muted);
+}
+.p-item{display:flex;flex-direction:column;gap:2px}
+.p-item label{display:flex;justify-content:space-between}
+.p-item label span:last-child{font-family:var(--mono);color:var(--text)}
+.p-full{grid-column:1 / -1}
+.p-full .pad{height:13px}
+.feel-row{
+  display:grid;
+  grid-template-columns:auto repeat(3,minmax(0,1fr));
+  gap:10px 16px;
+  align-items:center;
+  margin-top:12px;
+  padding-top:10px;
+  border-top:1px solid var(--rule);
+  font-size:12px;
+  color:var(--muted);
+}
+.wb-meta{
+  display:flex;
+  justify-content:space-between;
+  font-size:12px;
+  color:var(--dim);
+  margin-top:6px;
+}
+
+/* Tables */
+table{
+  width:100%;
+  border-collapse:collapse;
+  margin:10px 0 18px;
+  font-size:13.5px;
+}
+th,td{
+  text-align:left;
+  padding:8px 10px 8px 0;
+  border-bottom:1px solid var(--rule);
+  vertical-align:top;
+}
+th{color:var(--muted);font-weight:600;font-size:12px}
+td:first-child{white-space:nowrap;color:#eef0f3;padding-right:16px}
+
+footer{
+  margin-top:52px;
+  padding-top:16px;
+  border-top:1px solid var(--rule);
+  font-size:12.5px;
+  color:var(--dim);
+}
+
+@media (prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto}
+}
+</style>
+</head>
+<body>
+
+<aside aria-label="Contents">
+  <div class="doc-title">Cuantify Note Effects</div>
+  <div class="doc-ver">User Manual · 1.2.3</div>
+  <div class="lang-switch" aria-label="Language">
+    <a href="index.html" class="active">EN</a> · <a href="zh-CN.html">简体</a> · <a href="zh-TW.html">繁體</a> · <a href="ja.html">日本語</a>
+  </div>
+  <nav id="toc">
+    <a href="#overview" class="active">Overview</a>
+    <a href="#quickstart">Quick Start</a>
+    <a href="#chain">Chaining &amp; Interface</a>
+    <a href="#presets">Presets &amp; Copy/Paste</a>
+    <div class="nav-sec">Effect Reference</div>
+    <a href="#fx-rhythm" class="sub">Rhythm (5)</a>
+    <a href="#fx-melody" class="sub">Melody (5)</a>
+    <a href="#fx-variation" class="sub">Variation (5)</a>
+    <div class="nav-sec">Practice &amp; Reference</div>
+    <a href="#sandbox">Chain Workbench</a>
+    <a href="#limits">Controls &amp; Limits</a>
+  </nav>
+</aside>
+
+<main>
+<article>
+
+<section id="overview">
+  <h1>Cuantify Note Effects</h1>
+  <p class="lead">
+    Chain up to 4 live Note effects over selected MIDI notes or a range selection right inside the Cubase Key Editor. Results appear as ghost notes with loop auditioning while you tweak, and apply changes in a single undo step.
+  </p>
+
+  <figure>
+    <div class="fig-bar">
+      <button id="hRaw" type="button">Input</button>
+      <button id="hChop" type="button">Chop</button>
+      <button id="hAll" class="on" type="button">Chop → Harmony → Velocity</button>
+      <span class="sp"></span>
+      <button id="hPlay" type="button">Audition</button>
+      <button id="hLoop" type="button">Loop</button>
+    </div>
+    <div class="roll-frame"><canvas id="heroCv" width="780" height="168"></canvas></div>
+    <div id="heroPads" class="step-row" aria-label="Chop 16-step switches"></div>
+    <div class="legend">
+      <span><i style="border:1px dashed #6c737c"></i>Input</span>
+      <span><i style="background:#4a8ec7"></i>Output notes</span>
+      <span><i style="background:#cc8a3c"></i>Accent</span>
+      <span><i style="background:#5aa382"></i>Added voice</span>
+      <span style="margin-left:auto">Click the step pads below to toggle hits and accents live</span>
+    </div>
+  </figure>
+</section>
+
+<section id="quickstart">
+  <h2>Quick Start</h2>
+  <ol>
+    <li><strong>Assign a key command.</strong> Open <strong>Edit &gt; Key Commands</strong>, find <strong>Cuantify - Note Effects</strong> under the <code>Cubays</code> category (no default key), and bind an unused shortcut. You only need to do this once.</li>
+    <li><strong>Select notes or draw a range.</strong> Select notes in the Key Editor, or frame a region with the Range Selection tool.</li>
+    <li><strong>Open the popup.</strong> Press your shortcut. The popup opens beside the selection while ghost notes preview the result directly in the editor.</li>
+    <li><strong>Adjust and audition.</strong> Drag controls, pick dropdown options, or scroll with the mouse wheel; start playback to hear changes live, or toggle <strong>Loop</strong> to cycle the selection.</li>
+    <li><strong>Apply or cancel.</strong> Click <strong>Apply</strong> (or press <kbd>Enter</kbd>) to apply changes in a single <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo step; click <strong>Save group</strong> to capture the output as a Cuantify group template without changing the track; press <kbd>Esc</kbd> or close the popup to leave everything untouched.</li>
+  </ol>
+  <div class="callout">
+    Requires licensed Cubase Pro 16.0.10 (<code>16.0.10.208</code>) and Cubays 1.3.0 or later.
+  </div>
+</section>
+
+<section id="chain">
+  <h2>Chaining &amp; Interface</h2>
+  <p>Click <strong>+ Add effect</strong> in the bottom bar to append another effect card below the current chain, up to 4 cards. Signal flows strictly top to bottom: each card processes the output of the card above it.</p>
+
+  <figure>
+    <div class="shot"><img src="img/en/chain-3.png" alt="Three stacked Note effect cards in the popup"></div>
+    <figcaption><b>Figure 1.</b> Three-card chain view. The top bar holds the preset menu, whole-chain copy/paste, and note count readout (such as <code>8 → 48</code>). Card 2 has its power button off, showing <em>Bypassed</em> and passing notes straight through. The bottom <strong>Feel</strong> controls apply once at the very end of the chain.</figcaption>
+  </figure>
+
+  <table>
+    <thead><tr><th>Area</th><th>Controls</th><th>Function</th></tr></thead>
+    <tbody>
+      <tr><td>Top bar</td><td>Preset ▾ / Copy / Paste</td><td>Manage named presets or copy/paste the entire chain (including custom step grids and curves).</td></tr>
+      <tr><td>Top bar</td><td>Dry / Wet / Loop</td><td>Compare unprocessed vs. processed output; stopping Loop restores the transport cursor and playback state.</td></tr>
+      <tr><td>Card header</td><td>Power / ↑ / ↓ / ▾ / ×</td><td>Bypass a single card, reorder cards, collapse a card to a one-line summary, or remove it.</td></tr>
+      <tr><td>Card header</td><td>Custom / Draw</td><td>Expand the inline step grid or drawable curve directly inside the card (one open at a time).</td></tr>
+      <tr><td>Bottom bar</td><td>Feel &amp; Dice</td><td>Timing, Length var, and Velocity var are applied once to the final chain output; the dice re-rolls the global seed.</td></tr>
+    </tbody>
+  </table>
+
+  <figure>
+    <div class="shot"><img src="img/en/grid-open.png" alt="Inline custom step grid expanded inside a card"></div>
+    <figcaption><b>Figure 2.</b> Inline step grid expanded inside Chop. Supports 1–128 steps paged 16 at a time; amber steps are accents and blue steps are regular hits. The copy/paste icons beside the page indicator copy all lanes of the current 16-step page to another page.</figcaption>
+  </figure>
+</section>
+
+<section id="presets">
+  <h2>Presets &amp; Copy/Paste</h2>
+  <p>Click <strong>Preset ▾</strong> in the top bar to save the current 1–4 cards, bypass states, Feel values, and all inline custom grids or drawn curves as a named preset. Closing the popup remembers your last chain state automatically.</p>
+
+  <figure>
+    <div class="shot"><img src="img/en/presets.png" alt="Preset dropdown menu"></div>
+    <figcaption><b>Figure 3.</b> The preset menu includes Save as…, Update, Rename…, Delete, and Copy/Paste chain. Numbers on the right show how many cards each preset contains.</figcaption>
+  </figure>
+
+  <table>
+    <thead><tr><th>Scope</th><th>Entry point</th><th>Behavior</th></tr></thead>
+    <tbody>
+      <tr><td>Whole chain</td><td>Top bar icons / Preset menu</td><td>Copies 1–4 cards, bypass states, custom grids/curves, and Feel. Pasting a single card onto a chain under 4 cards appends it to the end.</td></tr>
+      <tr><td>Single card</td><td>Each card header</td><td>Copies or replaces only that card's effect, parameters, and custom grid/curve without touching other cards.</td></tr>
+      <tr><td>Grid page</td><td>Right of the page bar</td><td>Copies all lanes of the visible 16 steps (Trigger, Accent, Velocity, Gate, Octave, Ratchet) so you can paste onto another page.</td></tr>
+    </tbody>
+  </table>
+
+  <figure>
+    <div class="shot"><img src="img/en/picker.png" alt="Three-column effect picker with 15 Note effects"></div>
+    <figcaption><b>Figure 4.</b> The Note effect picker arranged in three columns: Rhythm, Melody, and Variation (15 effects total).</figcaption>
+  </figure>
+</section>
+
+<section id="effects">
+  <h2>Effect Reference</h2>
+  <p>All 15 Note effects below are demonstrated on a 1-bar input (dashed outline = input, solid bar = output, bottom ticks = velocity). Tweak any control and click <strong>Audition</strong> to hear it live.</p>
+
+  <div id="fxMount"></div>
+</section>
+
+<section id="sandbox">
+  <h2>Chain Workbench</h2>
+  <p>A reliable ordering rule: put <strong>replacing</strong> effects (Chop, Arp, Rhythm) first, <strong>layering</strong> effects (Harmony, Bass, Connect) in the middle, and <strong>shaping</strong> effects (Velocity, Time Warp) last. Turn on <strong>Loop</strong> to reorder cards and edit steps while listening.</p>
+
+  <div class="wb">
+    <div class="fig-bar">
+      <button class="recipe on" data-r="groove" type="button">Chop → Velocity</button>
+      <button class="recipe" data-r="arp" type="button">Arp → Harmony → Velocity</button>
+      <button class="recipe" data-r="bass" type="button">Chop → Slice → Bass</button>
+      <span class="sp"></span>
+      <button id="wbDry" type="button">Dry</button>
+      <button id="wbPlay" type="button">Audition</button>
+      <button id="wbLoop" type="button">Loop</button>
+      <button id="wbAdd" type="button">+ Add effect</button>
+    </div>
+
+    <div class="wb-grid">
+      <div id="wbSlots"></div>
+      <div>
+        <div class="roll-frame"><canvas id="wbCv" width="380" height="214"></canvas></div>
+        <div class="wb-meta">
+          <span id="wbCount">4 → 24 notes</span>
+          <span>Dashed: input · Green: layer · Amber: accent</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="feel-row">
+      <strong style="color:#eef0f3">End-of-Chain Feel</strong>
+      <div class="p-item"><label><span>Timing</span><span id="fTV">10 %</span></label><input id="fT" type="range" min="0" max="100" step="5" value="10"></div>
+      <div class="p-item"><label><span>Length var</span><span id="fLV">15 %</span></label><input id="fL" type="range" min="0" max="100" step="5" value="15"></div>
+      <div class="p-item"><label><span>Velocity var</span><span id="fVV">15 %</span></label><input id="fV" type="range" min="0" max="100" step="5" value="15"></div>
+    </div>
+  </div>
+</section>
+
+<section id="limits">
+  <h2>Controls &amp; Limits</h2>
+  <ul>
+    <li><strong>Accompaniment tracks stay read-only.</strong> Other MIDI tracks and the Chord Track read by Follow, Harmony, and Bass are never altered by earlier cards in the chain, so any slot position sees the original backing harmony.</li>
+    <li><strong>256-note limit.</strong> Each pass outputs up to 256 notes. Any original notes beyond the cutoff point are kept intact so no silent gaps or stalls occur.</li>
+    <li><strong>Keyboard shortcuts.</strong> Use arrow keys inside the popup to select and adjust parameters, <kbd>Enter</kbd> to Apply, and <kbd>Esc</kbd> to cancel and close.</li>
+    <li><strong>Web audition note.</strong> The piano rolls and audio previews in this manual are synthesized locally in your browser (muted until clicked) to illustrate each effect; actual pitch snapping, scale tracking, and Chord Track reading happen live inside Cubase.</li>
+  </ul>
+</section>
+
+<footer>
+  Cuantify is not affiliated with Steinberg. A licensed copy of Cubase is required; Cubays does not touch Cubase licensing. Cubase and Steinberg are trademarks of Steinberg Media Technologies GmbH.
+</footer>
+
+</article>
+</main>
+
+<script>
+(() => {
+  'use strict';
+
+  const BAR = 1920, STEP = 120;
+  const SCALE = [48,50,52,53,55,57,59,60,62,64,65,67,69,71,72,74,76,79];
+  const CHORD = [
+    { start:0, len:1920, pitch:60, vel:88 },
+    { start:0, len:1920, pitch:64, vel:84 },
+    { start:0, len:1920, pitch:67, vel:86 },
+    { start:0, len:1920, pitch:71, vel:82 },
+  ];
+  const MELODY = [
+    { start:0, len:360, pitch:62, vel:88 },
+    { start:480, len:360, pitch:65, vel:84 },
+    { start:960, len:720, pitch:69, vel:90 },
+  ];
+  const GUIDE = [
+    { start:0, len:960, pitch:48 },
+    { start:960, len:960, pitch:53 },
+  ];
+  const stepScale = (p, d) => {
+    let idx = 0, best = 999;
+    SCALE.forEach((s, i) => { if (Math.abs(s - p) < best) { best = Math.abs(s - p); idx = i; } });
+    return SCALE[Math.max(0, Math.min(SCALE.length - 1, idx + d))];
+  };
+  const rnd = (a, b) => {
+    let x = Math.imul((a + 1) * 7919 ^ (b + 13) * 104729, 0x85ebca6b);
+    x ^= x >>> 13; return ((x >>> 0) % 1000) / 1000;
+  };
+  const euclid = (pulses, steps) => {
+    const out = new Array(steps).fill(0);
+    for (let i = 0; i < steps; i++) {
+      if (Math.floor(i * pulses / steps) !== Math.floor((i - 1) * pulses / steps) || (i === 0 && pulses > 0)) out[i] = 1;
+    }
+    return out;
+  };
+
+  /* Sidebar active section tracking */
+  const navLinks = [...document.querySelectorAll('aside nav a')];
+  const targets = navLinks.map(a => document.querySelector(a.getAttribute('href'))).filter(Boolean);
+  if ('IntersectionObserver' in window) {
+    const io = new IntersectionObserver(entries => {
+      const vis = entries.filter(e => e.isIntersecting).sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
+      if (!vis.length) return;
+      const id = '#' + vis[0].target.id;
+      navLinks.forEach(a => a.classList.toggle('active', a.getAttribute('href') === id));
+    }, { rootMargin: '-15% 0px -70% 0px' });
+    targets.forEach(t => io.observe(t));
+  }
+
+  /* Shared flat piano-roll canvas */
+  function drawRoll(cv, inputNotes, outNotes, opts = {}) {
+    const rect = cv.getBoundingClientRect();
+    const dpr = Math.max(1, window.devicePixelRatio || 1);
+    const W = Math.max(200, Math.round(rect.width || cv.width));
+    const H = opts.height || parseInt(cv.getAttribute('height'), 10) || 64;
+    if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) {
+      cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+    }
+    const ctx = cv.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.fillStyle = '#151618';
+    ctx.fillRect(0, 0, W, H);
+
+    const lo = opts.lo ?? 44, hi = opts.hi ?? 78;
+    const padL = opts.labels ? 28 : 6, padR = 6, top = 6;
+    const velH = opts.velH ?? (H > 100 ? 30 : 12);
+    const bot = H - velH - 6;
+    const xOf = t => padL + (t / BAR) * (W - padL - padR);
+    const yOf = p => bot - ((p - lo) / (hi - lo)) * (bot - top);
+    const nh = Math.max(3, Math.min(8, (bot - top) / (hi - lo) * 1.45));
+
+    for (let i = 0; i <= 16; i++) {
+      const x = Math.round(xOf(i * STEP)) + 0.5;
+      if (i % 4 !== 0 && H < 90) continue;
+      ctx.strokeStyle = i % 4 === 0 ? '#2b2f35' : '#1e2125';
+      ctx.beginPath(); ctx.moveTo(x, top); ctx.lineTo(x, H - 3); ctx.stroke();
+    }
+    if (opts.labels) {
+      ctx.fillStyle = '#6c737c';
+      ctx.font = '10px ui-monospace, Consolas, monospace';
+      for (const [p, s] of [[48,'C3'],[60,'C4'],[72,'C5']]) {
+        if (p >= lo && p <= hi) ctx.fillText(s, 4, yOf(p) + 3);
+      }
+    }
+    if (opts.guide) {
+      for (const g of opts.guide) {
+        const x = xOf(g.start), w = Math.max(2, xOf(g.start + g.len) - x - 1);
+        ctx.fillStyle = 'rgba(90,163,130,.22)';
+        ctx.strokeStyle = 'rgba(90,163,130,.72)';
+        ctx.fillRect(x, yOf(g.pitch) - nh/2, w, nh);
+        ctx.strokeRect(x + 0.5, yOf(g.pitch) - nh/2 + 0.5, w - 1, nh - 1);
+      }
+    }
+    if (opts.showInput !== false) {
+      ctx.strokeStyle = 'rgba(154,163,173,.36)';
+      ctx.setLineDash([2.5, 2.5]);
+      for (const n of inputNotes) {
+        const x = xOf(n.start), w = Math.max(2, xOf(n.start + n.len) - x - 1);
+        ctx.strokeRect(x + 0.5, yOf(n.pitch) - nh/2 + 0.5, w - 1, nh - 1);
+      }
+      ctx.setLineDash([]);
+    }
+    ctx.strokeStyle = '#25282e';
+    ctx.beginPath(); ctx.moveTo(padL, bot + 4.5); ctx.lineTo(W - padR, bot + 4.5); ctx.stroke();
+
+    for (const n of outNotes) {
+      const x = xOf(n.start), w = Math.max(2.2, xOf(n.start + n.len) - x - 0.8);
+      const y = yOf(n.pitch) - nh/2;
+      ctx.fillStyle = n.raw ? '#6c737c' : (n.accent ? '#cc8a3c' : (n.layer ? '#5aa382' : '#4a8ec7'));
+      ctx.fillRect(x, y, w, nh);
+      const vh = Math.max(1.5, ((n.vel ?? 90) / 127) * (velH - 2));
+      ctx.fillRect(x, H - 3 - vh, Math.max(1.8, Math.min(3.5, w)), vh);
+    }
+    if (opts.head != null && opts.head >= 0) {
+      const px = xOf(opts.head * BAR);
+      ctx.strokeStyle = '#e8ecf0';
+      ctx.lineWidth = 1.3;
+      ctx.beginPath(); ctx.moveTo(px, top); ctx.lineTo(px, H - 2); ctx.stroke();
+    }
+  }
+
+  /* Shared Web Audio preview (muted until clicked) */
+  let audioCtx = null, active = null;
+  function stopAudio() {
+    if (!active) return;
+    const p = active; active = null;
+    clearTimeout(p.timer); cancelAnimationFrame(p.raf);
+    p.oscs.forEach(o => { try { o.stop(); } catch (_) {} });
+    p.btn.classList.remove('playing');
+    p.btn.textContent = p.txt;
+    p.redraw(-1);
+  }
+  function play(getNotes, btn, redraw, isLoop) {
+    const same = active && active.btn === btn;
+    stopAudio();
+    if (same) return;
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    audioCtx = audioCtx || new AC();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    const bpm = 108, secTick = 60 / bpm / 480, total = BAR * secTick;
+    const st = { btn, txt: btn.textContent, redraw, oscs: [], raf: 0, timer: 0 };
+    btn.classList.add('playing'); btn.textContent = 'Stop';
+    active = st;
+    const run = () => {
+      if (active !== st) return;
+      const notes = getNotes();
+      const t0 = audioCtx.currentTime + 0.025;
+      const master = audioCtx.createGain();
+      const lp = audioCtx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 2600;
+      master.gain.value = 0.22; master.connect(lp); lp.connect(audioCtx.destination);
+      st.oscs = [];
+      for (const n of notes) {
+        const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+        o.type = n.layer ? 'sine' : 'triangle';
+        o.frequency.value = 440 * Math.pow(2, (n.pitch - 69) / 12);
+        const ns = t0 + Math.max(0, n.start) * secTick;
+        const nd = Math.max(0.055, n.len * secTick);
+        const amp = Math.max(0.04, Math.min(0.45, ((n.vel ?? 85) / 127) * 0.32));
+        g.gain.setValueAtTime(0.0001, ns);
+        g.gain.linearRampToValueAtTime(amp, ns + 0.008);
+        g.gain.exponentialRampToValueAtTime(0.0001, ns + nd);
+        o.connect(g); g.connect(master);
+        o.start(ns); o.stop(ns + nd + 0.02);
+        st.oscs.push(o);
+      }
+      const anim = () => {
+        if (active !== st) return;
+        const p = (audioCtx.currentTime - t0) / total;
+        if (p < 1) { redraw(Math.max(0, p)); st.raf = requestAnimationFrame(anim); }
+      };
+      st.raf = requestAnimationFrame(anim);
+      st.timer = setTimeout(() => { if (active === st) { if (isLoop && isLoop()) run(); else stopAudio(); } }, total * 1000 + 20);
+    };
+    run();
+  }
+
+  /* Effect generators */
+  function runChop(notes, bits, gate = 70, accent = 45) {
+    const out = [], hits = [];
+    bits.forEach((b, i) => { if (b) hits.push(i); });
+    if (!hits.length) return notes.map(n => ({ ...n }));
+    hits.forEach((i, hi) => {
+      const next = hi + 1 < hits.length ? hits[hi + 1] : 16;
+      const len = Math.max(25, (next - i) * STEP * gate / 100);
+      const acc = i % 4 === 0;
+      for (const n of notes) out.push({ start: i * STEP, len, pitch: n.pitch, vel: Math.round(n.vel * (acc ? 1.08 : 1 - accent / 180)), accent: acc });
+    });
+    return out;
+  }
+  function runArp(notes, order = 'Up', step = 120, oct = 1, gate = 80) {
+    const ps = [...new Set(notes.map(n => n.pitch))].sort((a, b) => a - b);
+    const ladder = [];
+    for (let o = 0; o < oct; o++) for (const p of ps) ladder.push(p + 12 * o);
+    if (order === 'Down') ladder.reverse();
+    if (order === 'UpDown' && ladder.length > 1) ladder.push(...ladder.slice(1, -1).reverse());
+    const out = [];
+    for (let t = 0, i = 0; t < BAR; t += step, i++) out.push({ start: t, len: step * gate / 100, pitch: ladder[i % ladder.length], vel: i % 4 === 0 ? 102 : 76, accent: i % 4 === 0 });
+    return out;
+  }
+  function runHarmony(notes, voice = -2, level = 78) {
+    const out = notes.map(n => ({ ...n }));
+    for (const n of notes) {
+      const hp = voice === -7 ? n.pitch - 12 : stepScale(n.pitch, voice);
+      if (out.some(x => Math.abs(x.start - n.start) < 20 && x.pitch === hp)) continue;
+      out.push({ start: n.start, len: n.len, pitch: hp, vel: Math.round(n.vel * level / 100), layer: true });
+    }
+    return out;
+  }
+  function runVelocity(notes, curve = 'Arch', mix = 92) {
+    return notes.map(n => {
+      const x = n.start / BAR;
+      const e = curve === 'Rise' ? x : curve === 'Fall' ? 1 - x : curve === 'Arch' ? Math.sin(x * Math.PI) : 0.5 + 0.45 * Math.sin(x * Math.PI * 2);
+      return { ...n, vel: Math.max(18, Math.min(127, Math.round(n.vel * (1 - mix / 100) + (26 + 98 * e) * (mix / 100)))) };
+    });
+  }
+  function runBass(notes, style = 'Passing', step = 240) {
+    const out = notes.map(n => ({ ...n }));
+    for (let t = 0, i = 0; t < BAR; t += step, i++) {
+      let p = (t < 960 ? 48 : 53) - 12;
+      if (style === 'Fifths' && i % 2 === 1) p += 7;
+      if (style === 'Octave' && i % 2 === 1) p += 12;
+      if (style === 'Passing' && i % 4 === 3) p += 2;
+      out.push({ start: t, len: step * 0.78, pitch: p + 12, vel: i % 2 === 0 ? 98 : 72, layer: true, accent: i % 4 === 0 });
+    }
+    return out;
+  }
+  function runSlice(notes, mode = '+12') {
+    const out = [];
+    for (const n of notes) {
+      const b = Math.floor(n.start / 480);
+      if (b === 1 || b === 3) {
+        if (mode === '+12') out.push({ ...n, pitch: n.pitch + 12, accent: true });
+        else if (mode === 'Retrigger') { for (let k = 0; k < 2; k++) out.push({ ...n, start: n.start + k * n.len / 2, len: n.len * 0.42, accent: k === 0 }); }
+        else out.push({ ...n, vel: Math.max(32, n.vel - 22), start: Math.max(0, n.start + (b === 1 ? 60 : -60)) });
+      } else out.push({ ...n });
+    }
+    return out;
+  }
+  function renderPads(container, bits, onChange) {
+    container.innerHTML = '';
+    bits.forEach((b, i) => {
+      const pad = document.createElement('button');
+      pad.type = 'button';
+      pad.className = `pad ${(Math.floor(i / 4) % 2) ? 'alt' : ''} ${b ? 'on' : ''} ${(b && i % 4 === 0) ? 'acc' : ''}`;
+      pad.textContent = i + 1;
+      pad.onclick = () => { bits[i] = bits[i] ? 0 : 1; onChange(); };
+      container.append(pad);
+    });
+  }
+
+  /* Overview interactive figure */
+  let hMode = 'all', hLoop = false;
+  const hBits = [1,0,0,1,0,0,1,0,0,1,0,0,1,0,1,0];
+  const hNotes = () => {
+    if (hMode === 'raw') return CHORD.map(n => ({ ...n, raw: true }));
+    if (hMode === 'chop') return runChop(CHORD, hBits);
+    return runVelocity(runHarmony(runChop(CHORD, hBits), -2, 76), 'Arch', 92);
+  };
+  const hCv = document.getElementById('heroCv');
+  const drawHero = (head = -1) => drawRoll(hCv, CHORD, hNotes(), { height: 168, labels: true, lo: 52, hi: 76, head, showInput: hMode !== 'raw' });
+  const paintHPads = () => renderPads(document.getElementById('heroPads'), hBits, () => {
+    if (hMode === 'raw') setH('chop'); else { paintHPads(); drawHero(); }
+  });
+  const setH = m => {
+    hMode = m;
+    document.getElementById('hRaw').classList.toggle('on', m === 'raw');
+    document.getElementById('hChop').classList.toggle('on', m === 'chop');
+    document.getElementById('hAll').classList.toggle('on', m === 'all');
+    paintHPads(); drawHero();
+  };
+  document.getElementById('hRaw').onclick = () => setH('raw');
+  document.getElementById('hChop').onclick = () => setH('chop');
+  document.getElementById('hAll').onclick = () => setH('all');
+  document.getElementById('hPlay').onclick = function() { play(hNotes, this, drawHero, () => hLoop); };
+  document.getElementById('hLoop').onclick = function() { hLoop = !hLoop; this.classList.toggle('on', hLoop); };
+
+  /* 15-effect manual reference entries */
+  const GROUPS = [
+    { id: 'fx-rhythm', title: 'Rhythm', items: [
+      { name:'Chop', desc:'Re-strikes chords in the selection using a 16-step rhythm or a custom 1–128 step grid.', params:'Rhythm, Rate, Gate, Accent, Max len, Chance, Swing, Rotate', input:CHORD, lo:56, hi:74,
+        ctrl:{ type:'range', label:'Gate', min:20, max:100, step:10, def:70, unit:' %' },
+        out: v => runChop(CHORD, [1,0,0,1,0,0,1,0,0,1,0,0,1,0,1,0], v, 45) },
+      { name:'Arp', desc:'Splits chords into ordered single-note patterns with an expandable 6-lane custom step grid (including Octave and Ratchet).', params:'Order, Rate, Gate, Accent, Octaves, Chance, Swing, Repeat, Chord', input:CHORD, lo:56, hi:84,
+        ctrl:{ type:'select', label:'Order', def:'Up', opts:[['Up','Up'],['Down','Down'],['UpDown','Up / Down']] },
+        out: v => runArp(CHORD, v, 120, 2, 78) },
+      { name:'Roll', desc:'Repeats each note up to the next onset; Ball mode accelerates as it decays, with optional scale-aware climbing.', params:'Motion, Rate, Gate, Vel contour, End rate, Decay, Bounce, Climb, Depth', input:[CHORD[0],CHORD[1]], lo:56, hi:74,
+        ctrl:{ type:'select', label:'Motion', def:'Ball', opts:[['Ball','Ball'],['Even','Even']] },
+        out: v => {
+          const o=[]; let t=0, s=v==='Ball'?160:120, k=0;
+          while (t < BAR - 30) { o.push({start:t,len:s*0.66,pitch:60+(k%4===3?4:0),vel:Math.round((v==='Ball'?108:94)*Math.max(0.45,1-k*(v==='Ball'?0.05:0.015))),accent:k===0}); t+=s; if(v==='Ball') s=Math.max(52,s*0.84); k++; }
+          return o;
+        }},
+      { name:'Rhythm', desc:'Euclidean rhythm generator: specify pulses and steps to space hits as evenly as possible across the cycle.', params:'Pulses, Steps, Gate, Rotate', input:CHORD, lo:56, hi:74,
+        ctrl:{ type:'range', label:'Pulses', min:1, max:12, step:1, def:5, unit:'' },
+        out: v => runChop(CHORD, euclid(v, 16), 68, 40) },
+      { name:'Time Warp', desc:'Bends note timing along a preset or hand-drawn curve to create rush, drag, or elastic groove.', params:'Curve (drawable), Cycle, Depth, Duration', input:runArp(CHORD,'Up',240,1,80), lo:56, hi:74,
+        ctrl:{ type:'select', label:'Curve', def:'Faster', opts:[['Faster','Faster'],['Slower','Slower'],['Arch','Arch']] },
+        out: v => {
+          const m={Faster:[0,360,680,960,1200,1410,1590,1750],Slower:[0,120,270,450,670,940,1250,1580],Arch:[0,160,380,680,1040,1360,1600,1760]}[v];
+          return m.map((t,i)=>({start:t,len:Math.max(60,((m[i+1]??BAR)-t)*0.78),pitch:[60,64,67,71,60,64,67,71][i],vel:86}));
+        }},
+    ]},
+    { id: 'fx-melody', title: 'Melody', items: [
+      { name:'Run', desc:'Generates a continuous scale, chromatic, or chord-tone run across the box or between two boundary notes.', params:'Direction, Rate, Gate, Accel, Notes, Notes out, Stride, Start vel, End vel', input:[{start:0,len:240,pitch:55,vel:70},{start:1680,len:240,pitch:72,vel:105}], lo:52, hi:76,
+        ctrl:{ type:'select', label:'Direction', def:'Up', opts:[['Up','Up'],['Down','Down'],['UpDown','Up / Down']] },
+        out: v => {
+          let ps=[55,57,59,60,62,64,65,67,69,71,72];
+          if(v==='Down') ps=ps.slice().reverse();
+          if(v==='UpDown') ps=[55,59,62,65,69,72,69,65,62,59,55];
+          return ps.map((p,i)=>({start:i*(BAR/ps.length),len:(BAR/ps.length)*0.82,pitch:p,vel:60+i*4}));
+        }},
+      { name:'Follow', desc:'Reads other MIDI tracks or the Chord Track and snaps selected notes to sounding chord tones; reference tracks stay read-only.', params:'Target, Direction, Range', input:[{start:0,len:420,pitch:61,vel:88},{start:540,len:420,pitch:66,vel:88},{start:1080,len:700,pitch:68,vel:88}], guide:GUIDE, lo:46, hi:74,
+        ctrl:{ type:'select', label:'Preview', def:'on', opts:[['on','Snapped'],['off','Original']] },
+        out: v => v==='off'
+          ? [{start:0,len:420,pitch:61,vel:88,raw:true},{start:540,len:420,pitch:66,vel:88,raw:true},{start:1080,len:700,pitch:68,vel:88,raw:true}]
+          : [{start:0,len:420,pitch:60,vel:88},{start:540,len:420,pitch:67,vel:88},{start:1080,len:700,pitch:69,vel:88,accent:true}] },
+      { name:'Harmony', desc:'Keeps original notes and adds 3rd, 6th, or octave harmony voices while avoiding pitch collisions.', params:'Voice, Guide, Velocity, Target', input:MELODY, lo:50, hi:76,
+        ctrl:{ type:'select', label:'Voice', def:'-2', opts:[['-2','3rd below'],['2','3rd above'],['-7','Octave down']] },
+        out: v => runHarmony(MELODY, Number(v), 78) },
+      { name:'Bass', desc:'Keeps original notes and layers root, fifths, octave jump, or passing bass lines underneath.', params:'Style, Rate, Gate, Accent', input:[{start:0,len:960,pitch:64,vel:86},{start:960,len:960,pitch:69,vel:86}], lo:42, hi:74,
+        ctrl:{ type:'select', label:'Style', def:'Passing', opts:[['Passing','Passing'],['Root','Root'],['Fifths','Fifths'],['Octave','Octave jump']] },
+        out: v => runBass([{start:0,len:960,pitch:64,vel:86},{start:960,len:960,pitch:69,vel:86}], v, 240) },
+      { name:'Connect', desc:'Keeps original notes and fills gaps between consecutive events with transitional passing tones.', params:'Density, Rate, Drift, Placement', input:[{start:0,len:360,pitch:60,vel:92},{start:1080,len:600,pitch:67,vel:92}], lo:56, hi:72,
+        ctrl:{ type:'range', label:'Density', min:1, max:3, step:1, def:3, unit:'' },
+        out: v => [{start:0,len:360,pitch:60,vel:92},{start:1080,len:600,pitch:67,vel:92}].concat([{start:480,len:140,pitch:62,vel:58,layer:true},{start:720,len:140,pitch:64,vel:64,layer:true},{start:900,len:120,pitch:65,vel:70,layer:true}].slice(0,v)).sort((a,b)=>a.start-b.start) },
+    ]},
+    { id: 'fx-variation', title: 'Variation', items: [
+      { name:'Slice', desc:'Uses a 16-beat active mask to reverse, retrigger, or transpose (±12) only the marked slices.', params:'Active, Width, Slice, Hits', input:runChop(CHORD,[1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0],60,30), lo:56, hi:86,
+        ctrl:{ type:'select', label:'Slice', def:'+12', opts:[['+12','+12'],['Retrigger','Retrigger'],['Reverse','Reverse']] },
+        out: v => runSlice(runChop(CHORD,[1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0],60,30), v) },
+      { name:'Shape', desc:'Redraws pitch contour across the selection range using a preset or hand-drawn curve.', params:'Curve (drawable), Rate, Density, Drift', input:CHORD, lo:56, hi:74,
+        ctrl:{ type:'select', label:'Curve', def:'Arch', opts:[['Arch','Arch'],['Rise','Rise'],['Fall','Fall'],['Wave','Wave']] },
+        out: v => ({Arch:[60,64,67,71,71,67,64,60],Rise:[60,60,64,64,67,67,71,71],Fall:[71,71,67,67,64,64,60,60],Wave:[60,67,71,67,60,67,71,64]}[v]).map((p,i)=>({start:i*240,len:190,pitch:p,vel:88})) },
+      { name:'Velocity', desc:'Reshapes note velocities across the chain via a preset or drawn envelope without altering pitch or timing. Usually placed last.', params:'Curve (drawable), Cycle, Mix', input:runChop(CHORD,[1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0],65,0), lo:56, hi:74,
+        ctrl:{ type:'select', label:'Curve', def:'Arch', opts:[['Arch','Arch'],['Rise','Rise'],['Fall','Fall'],['Wave','Wave']] },
+        out: v => runVelocity(runChop(CHORD,[1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0],65,0), v, 95) },
+      { name:'Recombine', desc:'Rotates, reverses, or shuffles pitch, velocity, or length among existing notes, optionally locking the first and last notes.', params:'Property, Method, Rotate, Ends', input:[{start:0,len:360,pitch:60,vel:90},{start:480,len:240,pitch:64,vel:70},{start:960,len:480,pitch:67,vel:96},{start:1560,len:240,pitch:71,vel:76}], lo:56, hi:74,
+        ctrl:{ type:'select', label:'Method', def:'swap', opts:[['swap','Rotate middle'],['rev','Reverse']] },
+        out: v => v==='swap'
+          ? [{start:0,len:360,pitch:60,vel:90},{start:480,len:240,pitch:67,vel:70},{start:960,len:480,pitch:64,vel:96},{start:1560,len:240,pitch:71,vel:76}]
+          : [{start:0,len:360,pitch:71,vel:90},{start:480,len:240,pitch:67,vel:70},{start:960,len:480,pitch:64,vel:96},{start:1560,len:240,pitch:60,vel:76}] },
+      { name:'Seed', desc:'Generates reproducible chord phrases controlled by density, rate, and voice cap; click Reseed to roll a new variation.', params:'Density, Rate, Voices, Vel spread', input:CHORD, lo:56, hi:74,
+        ctrl:{ type:'button', label:'Reseed', def:1 },
+        out: v => {
+          const o=[]; for(let i=0;i<16;i++) if(rnd(i, v*7)>0.48) o.push({start:i*120,len:95,pitch:[60,64,67,71][Math.floor(rnd(i, v*13+3)*4)],vel:64+Math.round(rnd(i, v*19+11)*46)});
+          return o;
+        }},
+    ]},
+  ];
+
+  const fxDrawers = [];
+  const fxMount = document.getElementById('fxMount');
+  for (const grp of GROUPS) {
+    const h3 = document.createElement('h3'); h3.id = grp.id; h3.textContent = grp.title;
+    fxMount.append(h3);
+    for (const item of grp.items) {
+      let val = item.ctrl.def, notes = item.out(val);
+      const div = document.createElement('div'); div.className = 'fx-entry';
+      div.innerHTML = `
+        <div class="fx-entry-head">
+          <h4>${item.name}</h4>
+          <span class="sp"></span>
+          <button type="button" class="play-fx">Audition</button>
+        </div>
+        <p>${item.desc}</p>
+        <div class="fx-inline"></div>
+        <div class="roll-frame"><canvas width="760" height="62"></canvas></div>
+        <div class="fx-params">Parameters: ${item.params}</div>`;
+      const cv = div.querySelector('canvas');
+      const pb = div.querySelector('.play-fx');
+      const ib = div.querySelector('.fx-inline');
+      const draw = (head = -1) => drawRoll(cv, item.input, notes, { height: 62, lo: item.lo, hi: item.hi, velH: 12, guide: item.guide, head });
+      const upd = v => { val = v; notes = item.out(val); draw(); };
+      const c = item.ctrl;
+      if (c.type === 'select') {
+        const lb = document.createElement('span'); lb.textContent = c.label;
+        const sl = document.createElement('select');
+        c.opts.forEach(([v, t]) => { const o = document.createElement('option'); o.value=v; o.textContent=t; if(v===c.def) o.selected=true; sl.append(o); });
+        sl.onchange = () => upd(sl.value);
+        ib.append(lb, sl);
+      } else if (c.type === 'range') {
+        const lb = document.createElement('span'); lb.textContent = c.label;
+        const rg = document.createElement('input'); rg.type='range'; rg.min=c.min; rg.max=c.max; rg.step=c.step; rg.value=c.def;
+        const vv = document.createElement('span'); vv.className='val'; vv.textContent=`${c.def}${c.unit}`;
+        rg.oninput = () => { vv.textContent=`${rg.value}${c.unit}`; upd(Number(rg.value)); };
+        ib.append(lb, rg, vv);
+      } else {
+        const db = document.createElement('button'); db.type='button'; db.textContent=c.label;
+        db.onclick = () => upd(val + 1);
+        ib.append(db);
+      }
+      pb.onclick = () => play(() => notes, pb, draw, () => false);
+      fxDrawers.push(draw);
+      fxMount.append(div);
+    }
+  }
+
+  /* Chain workbench */
+  const OPTS = {
+    chop: { name:'Chop', def:()=>({bits:[1,0,0,1,0,0,1,0,0,1,0,0,1,0,1,0], gate:70, accent:45}) },
+    arp: { name:'Arp', def:()=>({order:'Up', octaves:2}) },
+    harmony: { name:'Harmony', def:()=>({voice:-2, level:80}) },
+    slice: { name:'Slice', def:()=>({mode:'+12'}) },
+    bass: { name:'Bass', def:()=>({style:'Passing'}) },
+    velocity: { name:'Velocity', def:()=>({curve:'Arch', mix:92}) },
+  };
+  let bs = {
+    slots: [{id:'chop',p:OPTS.chop.def(),bp:false},{id:'velocity',p:OPTS.velocity.def(),bp:false}],
+    feel: {t:10,l:15,v:15}, dry:false, loop:false,
+  };
+  const RECIPES = {
+    groove: () => [{id:'chop',p:OPTS.chop.def(),bp:false},{id:'velocity',p:{curve:'Arch',mix:92},bp:false}],
+    arp: () => [{id:'arp',p:{order:'Up',octaves:1},bp:false},{id:'harmony',p:{voice:-2,level:78},bp:false},{id:'velocity',p:{curve:'Rise',mix:85},bp:false}],
+    bass: () => [{id:'chop',p:{bits:[1,0,0,0,1,0,1,0,1,0,0,0,1,0,1,0],gate:65,accent:50},bp:false},{id:'slice',p:{mode:'+12'},bp:false},{id:'bass',p:{style:'Passing'},bp:false}],
+  };
+  function computeBench() {
+    let n = CHORD.map(x => ({ ...x }));
+    if (bs.dry) return n.map(x => ({ ...x, raw: true }));
+    for (const s of bs.slots) {
+      if (s.bp) continue;
+      if (s.id === 'chop') n = runChop(n, s.p.bits, s.p.gate, s.p.accent);
+      else if (s.id === 'arp') n = runArp(n, s.p.order, 120, s.p.octaves, 80);
+      else if (s.id === 'harmony') n = runHarmony(n, s.p.voice, s.p.level);
+      else if (s.id === 'slice') n = runSlice(n, s.p.mode);
+      else if (s.id === 'bass') n = runBass(n, s.p.style, 240);
+      else if (s.id === 'velocity') n = runVelocity(n, s.p.curve, s.p.mix);
+    }
+    if (bs.feel.t || bs.feel.l || bs.feel.v) {
+      n = n.map((x, i) => ({
+        ...x,
+        start: Math.max(0, Math.min(BAR - 20, x.start + (rnd(i,1)*2-1)*28*(bs.feel.t/100))),
+        len: Math.max(20, Math.min(BAR - x.start, x.len * (1 + (rnd(i,2)-0.5)*(bs.feel.l/100)))),
+        vel: Math.max(15, Math.min(127, Math.round(x.vel + (rnd(i,3)*2-1)*26*(bs.feel.v/100)))),
+      }));
+    }
+    return n;
+  }
+  const wbCv = document.getElementById('wbCv');
+  const drawBench = (head = -1) => {
+    const out = computeBench();
+    drawRoll(wbCv, CHORD, out, { height: 214, lo: 44, hi: 84, labels: true, velH: 30, head, showInput: !bs.dry });
+    document.getElementById('wbCount').textContent = `${CHORD.length} → ${out.length} notes`;
+  };
+  function renderBench() {
+    const root = document.getElementById('wbSlots'); root.innerHTML = '';
+    const many = bs.slots.length > 1;
+    bs.slots.forEach((s, i) => {
+      const box = document.createElement('div'); box.className = 'slot' + (s.bp ? ' muted' : '');
+      const top = document.createElement('div'); top.className = 'slot-top';
+      const idx = document.createElement('span'); idx.className = 'slot-n'; idx.textContent = i + 1;
+      const sel = document.createElement('select');
+      for (const [k, v] of Object.entries(OPTS)) { const o = document.createElement('option'); o.value=k; o.textContent=v.name; if(k===s.id) o.selected=true; sel.append(o); }
+      sel.onchange = () => { s.id = sel.value; s.p = OPTS[s.id].def(); renderBench(); };
+      const sp = document.createElement('span'); sp.className = 'sp';
+      const bp = document.createElement('button'); bp.type='button'; bp.textContent = s.bp ? 'Bypassed' : 'Active'; if (!s.bp) bp.className = 'on';
+      bp.onclick = () => { s.bp = !s.bp; renderBench(); };
+      top.append(idx, sel, sp, bp);
+      if (many) {
+        const up = document.createElement('button'); up.type='button'; up.textContent='↑'; up.disabled = i===0;
+        up.onclick = () => { [bs.slots[i-1], bs.slots[i]] = [bs.slots[i], bs.slots[i-1]]; renderBench(); };
+        const dn = document.createElement('button'); dn.type='button'; dn.textContent='↓'; dn.disabled = i===bs.slots.length-1;
+        dn.onclick = () => { [bs.slots[i+1], bs.slots[i]] = [bs.slots[i], bs.slots[i+1]]; renderBench(); };
+        const rm = document.createElement('button'); rm.type='button'; rm.textContent='×';
+        rm.onclick = () => { bs.slots.splice(i,1); renderBench(); };
+        top.append(up, dn, rm);
+      }
+      box.append(top);
+      const cs = document.createElement('div'); cs.className = 'slot-ctrls';
+      const addRange = (label, key, min, max, step, unit) => {
+        const d = document.createElement('div'); d.className = 'p-item';
+        const lb = document.createElement('label'); lb.innerHTML = `<span>${label}</span><span>${s.p[key]}${unit}</span>`;
+        const r = document.createElement('input'); r.type='range'; r.min=min; r.max=max; r.step=step; r.value=s.p[key];
+        r.oninput = () => { s.p[key] = Number(r.value); lb.lastChild.textContent = `${s.p[key]}${unit}`; drawBench(); };
+        d.append(lb, r); cs.append(d);
+      };
+      const addSel = (label, key, opts) => {
+        const d = document.createElement('div'); d.className = 'p-item';
+        const lb = document.createElement('label'); lb.textContent = label;
+        const sl = document.createElement('select');
+        opts.forEach(([v, t]) => { const o = document.createElement('option'); o.value=v; o.textContent=t; if(String(v)===String(s.p[key])) o.selected=true; sl.append(o); });
+        sl.onchange = () => { s.p[key] = isNaN(sl.value) ? sl.value : Number(sl.value); drawBench(); };
+        d.append(lb, sl); cs.append(d);
+      };
+      if (s.id === 'chop') {
+        const pw = document.createElement('div'); pw.className = 'p-full';
+        const st = document.createElement('div'); st.className = 'step-row';
+        renderPads(st, s.p.bits, () => renderBench());
+        pw.append(st); cs.append(pw);
+        addRange('Gate','gate',20,100,5,' %'); addRange('Accent','accent',0,100,5,' %');
+      } else if (s.id === 'arp') { addSel('Order','order',[['Up','Up'],['Down','Down'],['UpDown','Up / Down']]); addRange('Octaves','octaves',1,2,1,''); }
+      else if (s.id === 'harmony') { addSel('Voice','voice',[[-2,'3rd below'],[2,'3rd above'],[-7,'Octave down']]); addRange('Velocity','level',30,110,5,' %'); }
+      else if (s.id === 'slice') { addSel('Slice','mode',[['+12','+12'],['Retrigger','Retrigger'],['Reverse','Reverse']]); }
+      else if (s.id === 'bass') { addSel('Style','style',[['Root','Root'],['Fifths','Fifths'],['Octave','Octave jump'],['Passing','Passing']]); }
+      else if (s.id === 'velocity') { addSel('Curve','curve',[['Rise','Rise'],['Fall','Fall'],['Arch','Arch'],['Wave','Wave']]); addRange('Mix','mix',0,100,5,' %'); }
+      box.append(cs); root.append(box);
+    });
+    const addB = document.getElementById('wbAdd');
+    addB.disabled = bs.slots.length >= 4;
+    addB.textContent = bs.slots.length >= 4 ? 'Max 4' : '+ Add effect';
+    drawBench();
+  }
+  document.querySelectorAll('.recipe').forEach(b => {
+    b.onclick = () => {
+      document.querySelectorAll('.recipe').forEach(x => x.classList.toggle('on', x === b));
+      bs.slots = RECIPES[b.dataset.r](); bs.dry = false; document.getElementById('wbDry').classList.remove('on'); renderBench();
+    };
+  });
+  document.getElementById('wbDry').onclick = function() { bs.dry = !bs.dry; this.classList.toggle('on', bs.dry); drawBench(); };
+  document.getElementById('wbPlay').onclick = function() { play(computeBench, this, drawBench, () => bs.loop); };
+  document.getElementById('wbLoop').onclick = function() { bs.loop = !bs.loop; this.classList.toggle('on', bs.loop); };
+  document.getElementById('wbAdd').onclick = () => {
+    if (bs.slots.length >= 4) return;
+    const next = Object.keys(OPTS).find(k => !bs.slots.some(s => s.id === k)) || 'harmony';
+    bs.slots.push({ id: next, p: OPTS[next].def(), bp: false }); renderBench();
+  };
+  for (const [id, k, lab] of [['fT','t','fTV'],['fL','l','fLV'],['fV','v','fVV']]) {
+    document.getElementById(id).oninput = e => { bs.feel[k] = Number(e.target.value); document.getElementById(lab).textContent = `${bs.feel[k]} %`; drawBench(); };
+  }
+
+  const drawAll = () => { paintHPads(); drawHero(); fxDrawers.forEach(fn => fn()); renderBench(); };
+  window.addEventListener('resize', () => { drawHero(); fxDrawers.forEach(fn => fn()); drawBench(); });
+  drawAll();
+})();
+</script>
+</body>
+</html>

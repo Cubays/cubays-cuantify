@@ -44,6 +44,9 @@ bool ticksToPartLength(EditCtx* ctx, double partStart, double lenTicks, double& 
 // Relative offset + length in ticks from anchorPartStart -> part units.
 bool ticksOffsetToPartSpan(EditCtx* ctx, double anchorPartStart, double dtTicks, double lenTicks,
                            double& outPartStart, double& outPartLen);
+// A position in ticks from the start of the project <-> in part units. False for a null context or a time that is none.
+bool partToTicks(EditCtx* ctx, double partTime, double& outTicks);
+bool ticksToPart(EditCtx* ctx, double ticks, double& outPartTime);
 
 // --- viewers and selections ---
 Viewer*    midiViewerOf(Object* obj);                // a PMidiViewer, or the one paired with a PMidiControllerView; never a Drum viewer
@@ -106,6 +109,7 @@ VerticalCommandInfo verticalCommand(Command* cmd);   // MMidiCVerticalCommand fi
 struct Handlers {
     uint8_t (*editStepUndo)(EditStep* step);                                          // EditStep::undo
     uint8_t (*editStepRedo)(EditStep* step);                                          // EditStep::redo
+    void    (*editStepAdded)(EditStep* step);                                         // GUndoManager::addDoneAction: before Cubase takes the step
     uint8_t (*postSelChange)(Object* view, Selection* sel);                           // MTimeView::postSelChange
     uint8_t (*directSize)(Manip* m, const int32_t* ptXY);                             // PDirectSizeEventManipulator::onDirectManipulation
     uint8_t (*trimApply)(Manip* trimTool);                                            // PTrimTool::applyTrim

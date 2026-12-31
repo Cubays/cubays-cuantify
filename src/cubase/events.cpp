@@ -31,6 +31,7 @@ using SelListenersFn = void*   (__fastcall*)();
 using ListenerListFn = uint8_t (__fastcall*)(void* list, void* listener);
 
 using EditStepFn       = uint8_t (__fastcall*)(void* step);
+using AddDoneFn     = uint8_t  (__fastcall*)(void* manager, void* step);
 using PostSelChgFn     = uint8_t (__fastcall*)(void* view, void* sel);
 using DirectSizeFn     = uint8_t (__fastcall*)(void* manip, const int32_t* ptXY);
 using TrimApplyFn      = uint8_t (__fastcall*)(void* trimTool);
@@ -48,6 +49,7 @@ Handlers g_h{};
 
 EditStepFn       g_origStepUndo      = nullptr;
 EditStepFn       g_origStepRedo      = nullptr;
+AddDoneFn        g_origAddDone       = nullptr;
 PostSelChgFn     g_origPostSelChg    = nullptr;
 DirectSizeFn     g_origDirectSize    = nullptr;
 TrimApplyFn      g_origTrimApply     = nullptr;
@@ -63,6 +65,11 @@ VertCmdDoItFn    g_origVertCmdDoIt   = nullptr;
 
 uint8_t __fastcall hkEditStepUndo(void* step) { return g_h.editStepUndo(as<EditStep>(step)); }
 uint8_t __fastcall hkEditStepRedo(void* step) { return g_h.editStepRedo(as<EditStep>(step)); }
+uint8_t __fastcall hkAddDoneAction(void* manager, void* step)
+{
+    g_h.editStepAdded(as<EditStep>(step));
+    return g_origAddDone(manager, step);
+}
 uint8_t __fastcall hkPostSelChange(void* view, void* sel) { return g_h.postSelChange(as<Object>(view), as<Selection>(sel)); }
 uint8_t __fastcall hkDirectSize(void* manip, const int32_t* ptXY) { return g_h.directSize(as<Manip>(manip), ptXY); }
 uint8_t __fastcall hkTrimApply(void* trimTool) { return g_h.trimApply(as<Manip>(trimTool)); }
@@ -240,6 +247,32 @@ bool ticksOffsetToPartSpan(EditCtx* ctxH, double anchorPartStart, double dtTicks
     outPartStart = pStart;
     outPartLen = std::max(kMinLinearPartSeconds, pLen);
     return true;
+}
+
+bool partToTicks(EditCtx* ctxH, double partTime, double& outTicks)
+{
+    void* ctx = raw(ctxH);
+    if (!ctx || !std::isfinite(partTime)) return false;
+    if (contextIsLinear(ctxH)) {
+        outTicks = vcall<double>(subobject(ctx, kOffCtxTimeConvEmbedded), kVslotTimeConvSecToTicks, partToProjectRaw(ctx, partTime));
+    } else {
+        const double origin = field<double>(ctx, kOffCtxPartOrigin);
+        outTicks = (std::isfinite(origin) ? origin : 0.0) + partTime;
+    }
+    return std::isfinite(outTicks);
+}
+
+bool ticksToPart(EditCtx* ctxH, double ticks, double& outPartTime)
+{
+    void* ctx = raw(ctxH);
+    if (!ctx || !std::isfinite(ticks)) return false;
+    if (contextIsLinear(ctxH)) {
+        outPartTime = projectToPartRaw(ctx, vcall<double>(subobject(ctx, kOffCtxTimeConvEmbedded), kVslotTimeConvTicksToSec, ticks));
+    } else {
+        const double origin = field<double>(ctx, kOffCtxPartOrigin);
+        outPartTime = ticks - (std::isfinite(origin) ? origin : 0.0);
+    }
+    return std::isfinite(outPartTime);
 }
 
 // --- viewers and selections ---
@@ -508,6 +541,7 @@ using namespace ev;
 const HookBinding kEventsHooks[] = {
     CQ_HOOK("EditStep::undo",                                    hkEditStepUndo,   g_origStepUndo),
     CQ_HOOK("EditStep::redo",                                    hkEditStepRedo,   g_origStepRedo),
+    CQ_HOOK("GUndoManager::addDoneAction",                       hkAddDoneAction,  g_origAddDone),
     CQ_HOOK("MTimeView::postSelChange",                          hkPostSelChange,  g_origPostSelChg),
     CQ_HOOK("PDirectSizeEventManipulator::onDirectManipulation", hkDirectSize,     g_origDirectSize),
     CQ_HOOK("PTrimTool::applyTrim",                              hkTrimApply,      g_origTrimApply),
@@ -527,7 +561,7 @@ const size_t kEventsHookCount = std::size(kEventsHooks);
 bool eventsHandlersSet()
 {
     const Handlers& h = g_h;
-    return h.editStepUndo && h.editStepRedo && h.postSelChange && h.directSize && h.trimApply && h.velocityRun &&
+    return h.editStepUndo && h.editStepRedo && h.editStepAdded && h.postSelChange && h.directSize && h.trimApply && h.velocityRun &&
            h.controllerPaintMove && h.laneSetVelocity && h.controllerCurve && h.scaleCurveRun && h.infoLineUpdate &&
            h.listUpdate && h.lengthCommandDoIt && h.verticalCommandDoIt;
 }

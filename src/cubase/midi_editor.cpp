@@ -26,8 +26,6 @@ constexpr uint8_t  kCtxAtPointExact = 1;    // last argument of the context-at-p
 
 using PixelToTimeFn   = uint8_t (__fastcall*)(void* timeScale, int32_t pixelX, void* outTimePos);
 using TimeToPixelFn   = uint8_t (__fastcall*)(void* timeScale, const void* timePos, int32_t* outPixelX);
-using TimePosCtorFn   = void*   (__fastcall*)(void* timePos);
-using TimePosDtorFn   = void    (__fastcall*)(void* timePos);
 using GetEventColorFn = const void* (__fastcall*)(void* viewer, void* note, void* editCtx);
 using NoteCtorFn      = void*   (__fastcall*)(void* mem, int32_t pitch, int32_t velocity);
 using NoteLabelFn     = void*   (__fastcall*)(void* image, void* outString, void* note, void* editCtx);
@@ -64,21 +62,6 @@ void __fastcall hkDrawEvents(void* viewer, void* portDevice, const int32_t* dirt
 }
 uint64_t __fastcall hkViewerKeyDown(void* view, const int16_t* keyEvent) { return g_h.keyDown(as<Object>(view), keyEvent); }
 uint64_t __fastcall hkViewerKeyUp(void* view, const int16_t* keyEvent) { return g_h.keyUp(as<Object>(view), keyEvent); }
-
-// MTimePos with a settable value (default ctor = project time base, the one pixelToTime hands out).
-struct TimePos {
-    alignas(16) unsigned char buf[kTimePosBytes];
-    TimePos()
-    {
-        std::memset(buf, 0, sizeof buf);
-        reinterpret_cast<TimePosCtorFn>(g_sym.timePosCtor)(buf);
-    }
-    explicit TimePos(double v) : TimePos() { value() = v; }
-    ~TimePos() { reinterpret_cast<TimePosDtorFn>(g_sym.timePosDtor)(buf); }
-    double& value() { return *reinterpret_cast<double*>(buf + kOffTimePosValue); }
-    TimePos(const TimePos&) = delete;
-    TimePos& operator=(const TimePos&) = delete;
-};
 
 void* g_scratchNote   = nullptr; // one MMidiNote that is never inserted anywhere, used for colour and geometry probes
 bool  g_scratchFailed = false;
@@ -161,6 +144,15 @@ bool noteNameImpl(NoteProbe& p, char16_t (&out)[kNoteNameChars])
     return text != nullptr;
 }
 
+constexpr uint8_t kPreferDown = 0;   // only read for delta 0
+
+void scaleSnapFault(const char* what)
+{
+    g_scaleSlotsOk = false;
+    g_host->log(g_host, CU_LOG_ERROR, "group stamps do not follow Snap Pitch Editing for this session: exception 0x%08lX in %s",
+                static_cast<unsigned long>(g_lastFault), what);
+}
+
 } // namespace
 
 // --- viewer state ---
@@ -229,6 +221,14 @@ bool hitTestNote(Viewer* v, const int32_t* ptXY)
     return vcall<uint8_t>(viewerRaw(v), kVslotViewerHitTestEvent, ptXY, &hitEvent, &hitCtx) != 0;
 }
 
+Note* noteAt(Viewer* v, const int32_t* ptXY)
+{
+    void* hitEvent = nullptr;
+    void* hitCtx   = nullptr;
+    if (!vcall<uint8_t>(viewerRaw(v), kVslotViewerHitTestEvent, ptXY, &hitEvent, &hitCtx)) return nullptr;
+    return (hitEvent && isTypeOf(hitEvent, "MMidiNote")) ? as<Note>(hitEvent) : nullptr;
+}
+
 EditCtx* contextAtPoint(Viewer* v, double rawTime, int32_t rowPitch)
 {
     return as<EditCtx>(vcall<void*>(viewerRaw(v), kVslotViewerCtxAtPoint, static_cast<void*>(nullptr), rawTime, rowPitch,
@@ -256,6 +256,28 @@ int32_t transposeOffset(Viewer* v, EditCtx* ctx, double projTime)
 {
     TimePos tp(projTime);
     return vcall<int32_t>(viewerRaw(v), kVslotViewerTransposeOffset, static_cast<const void*>(tp.buf), raw(ctx));
+}
+
+bool scaleSnapOn(Viewer* v)
+{
+    if (!g_scaleSlotsOk) return false;
+    __try {
+        return vcall<uint8_t>(raw(v), kVslotViewerScaleSnapOn) != 0;
+    } __except (g_lastFault = GetExceptionCode(), EXCEPTION_EXECUTE_HANDLER) {
+        scaleSnapFault("the Snap Pitch Editing switch");
+        return false;
+    }
+}
+
+bool scaleSnapPitch(Viewer* v, int32_t& pitch, double projTime, int32_t delta)
+{
+    if (!g_scaleSlotsOk) return false;
+    __try {
+        return vcall<uint8_t>(raw(v), kVslotViewerScaleSnapPitch, &pitch, projTime, delta, kPreferDown) != 0;
+    } __except (g_lastFault = GetExceptionCode(), EXCEPTION_EXECUTE_HANDLER) {
+        scaleSnapFault("the Snap Pitch Editing snap");
+        return false;
+    }
 }
 
 void invalidate(Viewer* v, const PxRect& u)

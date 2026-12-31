@@ -201,6 +201,7 @@ bool captureSingleNote(TemplateState& tpl, double lengthTicks, int32_t velocity,
     tpl.anchorLengthTicks = len;
     tpl.anchorVelocity = vel;
     tpl.anchorPitch = clampPitch(pitch);
+    tpl.framedPitch = tpl.anchorPitch;
     tpl.anchorId = anchorId;
     tpl.anchorSetSize = 1;
     tpl.items.clear();
@@ -274,6 +275,7 @@ bool captureSelection(TemplateState& tpl, GroupSnapshot& snapshot,
     tpl.anchorLengthTicks = std::max(kMinStampNoteTicks, anchor.lengthTicks);
     tpl.anchorVelocity = clampVelocity(anchor.velocity);
     tpl.anchorPitch = clampPitch(anchor.pitch);
+    tpl.framedPitch = tpl.anchorPitch;
     tpl.anchorId = anchor.id;
     tpl.anchorSetSize = valid.size();
     tpl.items.clear();
@@ -362,6 +364,11 @@ bool toolInsertsOnClick(bool drawTool, bool selectTool, bool altHeld)
     return drawTool || (selectTool && altHeld);
 }
 
+bool pressTouchesSelection(bool recalled, bool leftButton, bool modifierHeld, bool selectTool, bool drawTool)
+{
+    return recalled && leftButton && !modifierHeld && (selectTool || drawTool);
+}
+
 bool ghostAllowedForSnap(bool ghostOn, bool ghostOtherValues, bool snapIsCuantify)
 {
     return ghostOn && (snapIsCuantify || ghostOtherValues);
@@ -405,20 +412,109 @@ bool updateGroupSnapshotNote(TemplateState& tpl, GroupSnapshot& snapshot,
     return captureSelection(tpl, snapshot, updated, true);
 }
 
+std::vector<int32_t> plainGroupPitches(const TemplateState& tpl, int32_t anchorPitch)
+{
+    std::vector<int32_t> pitches;
+    if (!tpl.isGroup()) return pitches;
+    pitches.reserve(tpl.items.size());
+    for (const auto& item : tpl.items) pitches.push_back(anchorPitch + item.dp);
+    return pitches;
+}
+
+double scaleTime(double projTime)
+{
+    constexpr double kResolution = 1e6;
+    return std::round(projTime * kResolution) / kResolution;
+}
+
+namespace {
+
+// One arrow-key step in direction dir (+1 / -1) at projTime. False: no answer, out of range, or not in that direction (the snap
+// function wraps by octaves at the edges).
+bool scaleStep(int32_t& pitch, double projTime, int32_t dir, SnapPitchFn snap, void* user)
+{
+    int32_t next = pitch + dir;
+    if (!pitchInRange(next) || !snap(user, next, projTime, dir)) return false;
+    if (!pitchInRange(next) || (next - pitch) * dir <= 0) return false;
+    pitch = next;
+    return true;
+}
+
+constexpr int32_t kNoSteps = -1;
+
+// Steps the anchor needs from `from` to reach (or pass, when the row is not in the scale at that time) `row`.
+int32_t scaleStepsToRow(int32_t from, int32_t row, double projTime, int32_t dir, SnapPitchFn snap, void* user)
+{
+    int32_t steps = 0;
+    for (int32_t at = from; (row - at) * dir > 0; ++steps) {
+        if (!scaleStep(at, projTime, dir, snap, user)) return kNoSteps;
+    }
+    return steps;
+}
+
+} // namespace
+
+std::vector<int32_t> scaleGroupPitches(const TemplateState& tpl, int32_t anchorPitch, const std::vector<GroupNotePlace>& places,
+                                       bool keyboardFolded, SnapPitchFn snap, void* user)
+{
+    std::vector<int32_t> pitches = plainGroupPitches(tpl, anchorPitch);
+    const int32_t distance = anchorPitch - tpl.framedPitch;
+    const int32_t octaves  = distance / kOctave * kOctave;         // towards the row, never past it
+    if (!snap || places.size() != pitches.size() || tpl.framedPitch == kNoAnchorPitch) return pitches;
+
+    if (distance == octaves) {
+        if (keyboardFolded) return pitches;
+        for (size_t i = 1; i < pitches.size(); ++i) {
+            const GroupNotePlace& at = places[i];
+            int32_t p = pitches[i] + at.displayOffset;
+            if (at.usable && pitchInRange(p) && snap(user, p, at.projTime, 0) && pitchInRange(p)) pitches[i] = p - at.displayOffset;
+        }
+        return pitches;
+    }
+    const int32_t dir = distance > 0 ? 1 : -1;
+
+    // Items are in start order: notes that start together need the same number of steps.
+    int32_t steps = kNoSteps;
+    const GroupNotePlace* stepsFor = nullptr;
+    for (size_t i = 1; i < pitches.size(); ++i) {
+        const GroupNotePlace& at = places[i];
+        if (!at.usable) continue;
+        const int32_t shift = octaves + at.displayOffset;
+        if (!stepsFor || stepsFor->projTime != at.projTime || stepsFor->displayOffset != at.displayOffset) {
+            steps = scaleStepsToRow(tpl.framedPitch + shift, anchorPitch + at.displayOffset, at.projTime, dir, snap, user);
+            stepsFor = &at;
+        }
+        if (steps == kNoSteps) continue;
+        int32_t p = tpl.framedPitch + tpl.items[i].dp + shift;
+        int32_t done = 0;
+        while (done < steps && scaleStep(p, at.projTime, dir, snap, user)) ++done;
+        if (done == steps) pitches[i] = p - at.displayOffset;
+    }
+    return pitches;
+}
+
+bool hoverAnswerStillGood(const HoverAsk& last, const HoverAsk& now, size_t notes)
+{
+    return notes > kHoverAskAlwaysNotes && last.atMs != 0 && now.atMs >= last.atMs && now.atMs - last.atMs <= kHoverAskMaxAgeMs &&
+           last.viewerKey == now.viewerKey && last.ctxKey == now.ctxKey && last.tplSeq == now.tplSeq &&
+           last.snapped == now.snapped && last.anchorPitch == now.anchorPitch && last.scaleOn == now.scaleOn &&
+           last.pitchLock == now.pitchLock && last.transposed == now.transposed && last.folded == now.folded;
+}
+
 GroupStampResult buildGroupStamp(const TemplateState& tpl,
-                                 double anchorStartTicks, int32_t anchorPitch,
+                                 double anchorStartTicks, const std::vector<int32_t>& pitches,
                                  bool useTemplateVelocity, int32_t stockVelocity)
 {
     GroupStampResult res;
-    if (!tpl.isGroup() || !std::isfinite(anchorStartTicks)) return res;
+    if (!tpl.isGroup() || !std::isfinite(anchorStartTicks) || pitches.size() != tpl.items.size()) return res;
 
     int32_t fallbackVel = clampVelocity(stockVelocity);
     res.notes.reserve(tpl.items.size());
 
     for (size_t i = 0; i < tpl.items.size(); ++i) {
         const auto& item = tpl.items[i];
-        int32_t p = anchorPitch + item.dp;
-        if (p < kMinPitch || p > kMaxPitch) {
+        const int32_t p = pitches[i];
+        if (!pitchInRange(p)) {
             ++res.droppedPitch;
             continue;
         }
@@ -427,7 +523,7 @@ GroupStampResult buildGroupStamp(const TemplateState& tpl,
         spec.lengthTicks = std::max(kMinStampNoteTicks, item.lengthTicks);
         spec.pitch = p;
         spec.velocity = useTemplateVelocity ? clampVelocity(item.velocity) : fallbackVel;
-        spec.dp = item.dp;
+        spec.item = i;
         spec.isAnchor = (i == 0);
         res.notes.push_back(spec);
     }
@@ -445,7 +541,7 @@ bool templateVelocityDiffers(const TemplateState& tpl, int32_t toolbarVelocity)
     return false;
 }
 
-GhostPlan buildGhostPlan(const TemplateState& tpl, int32_t anchorPitch,
+GhostPlan buildGhostPlan(const TemplateState& tpl, int32_t anchorPitch, const std::vector<int32_t>& groupPitches,
                          bool useTemplateVelocity, int32_t toolbarVelocity)
 {
     GhostPlan plan;
@@ -456,7 +552,7 @@ GhostPlan buildGhostPlan(const TemplateState& tpl, int32_t anchorPitch,
     int32_t toolbarVel = clampVelocity(toolbarVelocity);
 
     if (tpl.isGroup()) {
-        GroupStampResult stamp = buildGroupStamp(tpl, 0.0, anchorPitch, useTemplateVelocity, toolbarVel);
+        GroupStampResult stamp = buildGroupStamp(tpl, 0.0, groupPitches, useTemplateVelocity, toolbarVel);
         plan.droppedPitch = stamp.droppedPitch;
         plan.notes.reserve(stamp.notes.size());
         for (const auto& n : stamp.notes) {
@@ -543,14 +639,9 @@ double applyGroupLengthDelta(double initialNoteLengthTicks, double deltaTicks)
     return std::max(kMinDragNoteTicks, initialNoteLengthTicks + deltaTicks);
 }
 
-bool resolveRelativePitch(int32_t newAnchorPitch, int32_t dp, int32_t& outPitch)
+bool pitchInRange(int32_t pitch)
 {
-    int32_t p = newAnchorPitch + dp;
-    if (p < kMinPitch || p > kMaxPitch) {
-        return false;
-    }
-    outPitch = p;
-    return true;
+    return pitch >= kMinPitch && pitch <= kMaxPitch;
 }
 
 int32_t computeRelativePitch(int32_t newAnchorPitch, int32_t dp)
@@ -624,34 +715,31 @@ bool chordVelocityOverrides(bool templateVelocityWins)
     return templateVelocityWins;
 }
 
-ExtraPlan planExtraUpdate(bool hasNote, bool inPart, int32_t dp, int32_t anchorPitchBefore, int32_t anchorPitchAfter,
-                          int32_t anchorVelBefore, int32_t anchorVelAfter)
+ExtraPlan planExtraUpdate(bool hasNote, bool inPart, int32_t targetPitch, bool anchorPitchMoved, bool anchorVelocityMoved)
 {
     ExtraPlan plan;
     if (!hasNote) return plan;
-    if (anchorPitchAfter != anchorPitchBefore) {
-        int32_t target = 0;
-        if (!resolveRelativePitch(anchorPitchAfter, dp, target)) {
+    if (anchorPitchMoved) {
+        if (!pitchInRange(targetPitch)) {
             if (inPart) plan.step = ExtraPlan::Step::Drop;
             return plan;
         }
-        plan.targetPitch = target;
+        plan.targetPitch = targetPitch;
         if (!inPart) {
             plan.step = ExtraPlan::Step::Restore;
             return plan;
         }
         plan.setPitch = true;
     }
-    if (inPart && anchorVelAfter != anchorVelBefore) plan.setVelocity = true;
+    if (inPart && anchorVelocityMoved) plan.setVelocity = true;
     if (plan.setPitch || plan.setVelocity) plan.step = ExtraPlan::Step::Update;
     return plan;
 }
 
-bool isChordAuditionMember(bool inPart, bool hasNote, double dtTicks, int32_t anchorPitch, int32_t dp, int32_t actualPitch)
+bool isChordAuditionMember(bool inPart, bool hasNote, double dtTicks, int32_t targetPitch, int32_t actualPitch)
 {
     if (!inPart || !hasNote || dtTicks > 0.0) return false;
-    int32_t want = 0;
-    return resolveRelativePitch(anchorPitch, dp, want) && actualPitch == want;
+    return pitchInRange(targetPitch) && actualPitch == targetPitch;
 }
 
 bool extraLengthNeedsUpdate(double targetPartLen, double currentPartLen)
@@ -672,14 +760,45 @@ const char16_t* pitchLockRefusalHint(PitchLockToggle verdict, bool pointerOverKe
     if (!pointerOverKeyEditor) return nullptr;
     switch (verdict) {
     case PitchLockToggle::NotCuantify:
-        return zh ? u"音高锁定未开启：长度量化不是 Cuantify" : u"Pitch lock stays off: Length Quantize is not Cuantify";
+        return zh ? u"音高锁定：长度量化不是 Cuantify" : u"Pitch lock: Length Quantize is not Cuantify";
     case PitchLockToggle::NoAnchorPitch:
-        return zh ? u"音高锁定未开启：还没有碰过音符" : u"Pitch lock stays off: no note touched yet";
+        return zh ? u"音高锁定：没有模板音符" : u"Pitch lock: no template note";
     case PitchLockToggle::TurnOn:
     case PitchLockToggle::TurnOff:
         break;
     }
     return nullptr;
+}
+
+const char16_t* groupRecallHint(GroupRecall verdict, bool pointerOverKeyEditor, bool zh)
+{
+    if (!pointerOverKeyEditor) return nullptr;
+    switch (verdict) {
+    case GroupRecall::NotCuantify:
+        return zh ? u"上一个音符组：长度量化不是 Cuantify" : u"Previous group: Length Quantize is not Cuantify";
+    case GroupRecall::NothingToSwitchTo:
+        return zh ? u"上一个音符组：没有其他音符组" : u"Previous group: no other group";
+    case GroupRecall::Done:
+        break;
+    }
+    return nullptr;
+}
+
+const char16_t* noteEffectsHint(NoteEffectsHint what, bool zh)
+{
+    switch (what) {
+    case NoteEffectsHint::NothingChosen:
+        return zh ? u"音符效果：没有范围，也没有选中的音符" : u"Note Effects: no range and no selected notes";
+    case NoteEffectsHint::Recording:
+        return zh ? u"音符效果：正在录音" : u"Note Effects: Cubase is recording";
+    case NoteEffectsHint::Locked:
+        return zh ? u"音符效果：片段已锁定" : u"Note Effects: the part is locked";
+    case NoteEffectsHint::Kept:                                   // another edit came while they were heard
+        return zh ? u"音符效果：音符已保留" : u"Note Effects: the notes stay";
+    case NoteEffectsHint::NotWritten:
+        break;
+    }
+    return zh ? u"音符效果：没有写入" : u"Note Effects: not written";
 }
 
 namespace {
@@ -909,7 +1028,8 @@ void UndoScope::recordViewerSelection(uintptr_t viewerKey, std::vector<uint64_t>
 }
 
 GhostKey makeGhostKey(double snapped, int32_t displayedPitch, int32_t lockedStoredPitch, bool cuantifyOn, uint64_t templateSeq,
-                      int32_t snapIdx, bool templateVelocity, int32_t toolbarVelocity, uintptr_t ctxKey, double stockLen)
+                      int32_t snapIdx, bool templateVelocity, int32_t toolbarVelocity, uintptr_t ctxKey, double stockLen,
+                      std::vector<int32_t> groupPitches)
 {
     GhostKey key;
     key.snapped   = snapped;
@@ -920,6 +1040,7 @@ GhostKey makeGhostKey(double snapped, int32_t displayedPitch, int32_t lockedStor
     key.ctxKey    = ctxKey;
     key.pitchLock = lockedStoredPitch != kNoAnchorPitch;
     key.stockLen  = stockLen;
+    key.groupPitches = std::move(groupPitches);
     return key;
 }
 

@@ -18,6 +18,7 @@ namespace cuantify::cubase::detail {
 
 const CuHost* g_host      = nullptr;
 DWORD         g_lastFault = 0;
+bool          g_scaleSlotsOk = false;
 Resolved      g_sym{};
 
 bool isExecutablePtr(const void* p)
@@ -42,6 +43,52 @@ bool checkVtableSlot(const void* vt, size_t slot, const char* what)
         return false;
     }
     return true;
+}
+
+namespace {
+
+// vtable(rtti, sub) once per distinct pair per init(): the core's lookup scans the image on every call, and the table
+// names the same vtable in many rows (22 distinct pairs). A miss (null) is kept too, so every row sees the same answer.
+struct VtableEntry { const char* rtti; uint32_t sub; const void* vt; };
+constexpr size_t kVtableCacheMax = 32;
+VtableEntry      g_vtableCache[kVtableCacheMax]{};
+size_t           g_vtableCacheCount = 0;
+
+// The vtable at the address its row names, when the RTTI data in front of it says it is that class and sub-object; else null.
+const void* vtableAtKnownAddress(const char* rtti, uint32_t sub)
+{
+    using cubays::native::safeCopy;
+    using cubays::native::safeRead;
+    struct Locator { uint32_t signature, offset, cdOffset, type, hierarchy, self; };   // MSVC x64, signature 1: image offsets
+    constexpr size_t kTypeName = 0x10;                                                  // TypeDescriptor -> decorated name
+    const char* base = reinterpret_cast<const char*>(GetModuleHandleW(nullptr));
+    for (size_t i = 0; i < tp::kTouchpointCount; ++i) {
+        const tp::Touchpoint& t = tp::kTouchpoints[i];
+        if (t.kind != tp::Kind::Rtti || !t.rva || t.sub != sub || std::strcmp(t.rtti, rtti) != 0) continue;
+        const char* at = nullptr;
+        Locator     l{};
+        char        name[128];
+        const size_t size = std::strlen(rtti) + 1;
+        if (size > sizeof name || !safeRead(base + t.rva, -8, at) || !safeRead(at, 0, l)) return nullptr;
+        if (l.signature != 1 || l.offset != sub || base + l.self != at) return nullptr;
+        if (!safeCopy(base + l.type + kTypeName, name, size) || std::memcmp(name, rtti, size) != 0) return nullptr;
+        return base + t.rva;
+    }
+    return nullptr;
+}
+
+} // namespace
+
+const void* vtableOnce(const char* rtti, uint32_t sub)
+{
+    for (size_t i = 0; i < g_vtableCacheCount; ++i) {
+        const VtableEntry& e = g_vtableCache[i];
+        if (e.sub == sub && std::strcmp(e.rtti, rtti) == 0) return e.vt;
+    }
+    const void* vt = vtableAtKnownAddress(rtti, sub);
+    if (!vt) vt = g_host->vtable(rtti, sub);
+    if (g_vtableCacheCount < kVtableCacheMax) g_vtableCache[g_vtableCacheCount++] = { rtti, sub, vt };
+    return vt;
 }
 
 } // namespace cuantify::cubase::detail
@@ -91,7 +138,9 @@ const SymSlot kCalledSyms[] = {
     { "DrawDevice::measureText",                   &g_sym.measureText },
 };
 
-bool isSymbol(const Touchpoint& t) { return t.kind == Kind::Hook || t.kind == Kind::Call || t.kind == Kind::Global; }
+// The symbols init() resolves and installHooks() hooks (the range tool part looks after its own rows: rt::start).
+bool isHook(const Touchpoint& t) { return t.kind == Kind::Hook && t.check != Check::PatternFeature; }
+bool isSymbol(const Touchpoint& t) { return t.check != Check::PatternFeature && (t.kind == Kind::Hook || t.kind == Kind::Call || t.kind == Kind::Global); }
 
 // 1. Every symbol row resolves, by map name or by its pattern (the missing ones are listed in table order).
 bool resolveSymbols()
@@ -120,24 +169,6 @@ bool resolveSymbols()
     }
     g_host->log(g_host, CU_LOG_INFO, "symbols resolved: %zu/%zu", resolvedCount, total);
     return true;
-}
-
-// vtable(rtti, sub) once per distinct pair per init(): the core's lookup scans the image on every call, and the table
-// names the same vtable in many rows (18 distinct pairs). A miss (null) is kept too, so every row sees the same answer.
-struct VtableEntry { const char* rtti; uint32_t sub; const void* vt; };
-constexpr size_t kVtableCacheMax = 32;
-VtableEntry      g_vtableCache[kVtableCacheMax]{};
-size_t           g_vtableCacheCount = 0;
-
-const void* vtableOnce(const char* rtti, uint32_t sub)
-{
-    for (size_t i = 0; i < g_vtableCacheCount; ++i) {
-        const VtableEntry& e = g_vtableCache[i];
-        if (e.sub == sub && std::strcmp(e.rtti, rtti) == 0) return e.vt;
-    }
-    const void* vt = g_host->vtable(rtti, sub);
-    if (g_vtableCacheCount < kVtableCacheMax) g_vtableCache[g_vtableCacheCount++] = { rtti, sub, vt };
-    return vt;
 }
 
 // 2. Every SlotExec row: its vtable exists and the slot is executable (stops at the first miss).
@@ -188,7 +219,7 @@ bool checkSlotRvas()
             }
             continue;
         }
-        if (t.kind != Kind::SlotRva) continue;
+        if (t.kind != Kind::SlotRva || t.check == Check::SlotRvaFeature) continue;
         if (std::strcmp(t.rtti, kRttiViewerAdapter) == 0) { adapterRow = &t; continue; }
         const void* vt = vtableOnce(t.rtti, t.sub);
         if (!vt || !moduleBase) { viewerOk = false; continue; }
@@ -226,6 +257,26 @@ bool checkSlotRvas()
                 "chord audition slots verified: PKeyEditViewer slot %zu = audition (RVA 0x21DA4D0), MidiViewerAdapter slot %zu = Acoustic Feedback (RVA 0x21666C0)",
                 kVslotViewerAudition, kVslotAdapterFeedbackOn);
     return true;
+}
+
+// 2c. Every SlotRvaFeature row, for a feature the rest of the mod can do without: a miss is one line and leaves init() going.
+//     Runs after checkSlotRvas.
+void checkScaleSlots()
+{
+    uintptr_t moduleBase = reinterpret_cast<uintptr_t>(g_host->resolve("PMidiViewer::getInsertLength")) -
+                           kRvaBaseAnchorGetInsertLength;
+    g_scaleSlotsOk = true;
+    for (size_t i = 0; i < kTouchpointCount && g_scaleSlotsOk; ++i) {
+        const Touchpoint& t = kTouchpoints[i];
+        if (t.kind != Kind::SlotRva || t.check != Check::SlotRvaFeature) continue;
+        const void* vt = vtableOnce(t.rtti, t.sub);
+        const uintptr_t fn = vt ? reinterpret_cast<uintptr_t>(reinterpret_cast<const void* const*>(vt)[t.value]) : 0;
+        if (fn != moduleBase + t.rva) {
+            g_scaleSlotsOk = false;
+            g_host->log(g_host, CU_LOG_WARN, "group stamps do not follow Snap Pitch Editing: PKeyEditViewer slot %lld (%s) is %p, expected RVA 0x%X",
+                        static_cast<long long>(t.value), t.label, reinterpret_cast<void*>(fn), t.rva);
+        }
+    }
 }
 
 // 3. PMidiSetup and its global PLengthSnapValue exist (guaranteed after FInit(99)) with a stock (or this mod's) max.
@@ -288,7 +339,9 @@ bool init(const CuHost* host)
                   why && *why ? why : "(no reason given)");
         return false;
     }
-    return resolveSymbols() && checkSlots() && checkSlotRvas() && checkGlobalSnap();
+    if (!resolveSymbols() || !checkSlots() || !checkSlotRvas() || !checkGlobalSnap()) return false;
+    checkScaleSlots();
+    return true;
 }
 
 bool installHooks()
@@ -300,7 +353,7 @@ bool installHooks()
     // Every Hook row has its binding before the first hook goes in (one miss installs nothing).
     for (size_t i = 0; i < kTouchpointCount; ++i) {
         const Touchpoint& t = kTouchpoints[i];
-        if (t.kind != Kind::Hook) continue;
+        if (!isHook(t)) continue;
         if (!findBinding(t.name)) {
             g_host->log(g_host, CU_LOG_ERROR, "inactive: no adapter binding for hook %s", t.name);
             return false;
@@ -309,7 +362,7 @@ bool installHooks()
     size_t installed = 0;
     for (size_t i = 0; i < kTouchpointCount; ++i) {
         const Touchpoint& t = kTouchpoints[i];
-        if (t.kind != Kind::Hook) continue;
+        if (!isHook(t)) continue;
         const HookBinding* b = findBinding(t.name);
         if (!b || g_host->hookSymbol(g_host, t.name, b->detour, b->original) != 0) {
             g_host->log(g_host, CU_LOG_ERROR, "inactive: failed to hook %s", t.name);

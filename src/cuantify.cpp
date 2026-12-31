@@ -11,9 +11,10 @@
  *   insertion-manipulator clicks stamp the whole group relative to its anchor
  *   (earliest note, lowest if tied) in one native undo step; dragging past
  *   dragThresholdPx changes every stamped note's length by the same delta
- *   (minimum 1/128 = 15 ticks); Alt-pitch and vertical-velocity drags keep
- *   group intervals and relative velocities; Paint / Line / Chord use anchor
- *   length and velocity (and Chord tool never replaces the template).
+ *   (minimum 1/128 = 15 ticks); vertical-velocity drags keep relative
+ *   velocities, Alt-pitch drags the group's intervals (or its place in the scale,
+ *   see v3); Paint / Line / Chord use anchor length and velocity (and Chord tool
+ *   never replaces the template).
  * - Template changes ONLY through interactive Key / In-Place / List Editor
  *   actions (selecting notes, inserting, resizing, changing velocity). Never
  *   changed by Undo / Redo, MIDI Functions, Drum Editor, Note Expression, or
@@ -52,11 +53,24 @@
  *   intervals; the hover ghost sits on that row, and the pitch stays pinned for the whole gesture (nothing else moves
  *   it, the drag is stock). Off by itself without a template anchor pitch; not saved across restarts. While it is on the
  *   ghost carries a padlock beside its anchor; a toggle that is refused shows the reason at the pointer for a moment.
+ * - Previous group: the Cubase Key Command "Cuantify - Previous group" (no default key) makes a group framed earlier the
+ *   template again, as if it had just been framed: each press the next older one, round again after the oldest. The last 8
+ *   groups (cuantify_history.h), never saved, forgotten when the active project changes.
+ * - Group stamps follow the Scale Assistant: with Cubase's Snap Pitch Editing on, a group moves inside the scale as Cubase's own
+ *   arrow keys move it; on the row it was selected on, or whole octaves away, its notes are only put on the scale, as when Cubase
+ *   moves notes in time. Cubase is asked for every note at its own time; ghost, stamp and Alt pitch drag give the same notes.
  * - The hover ghost and the lock cover every click that inserts: Draw tool, or Select tool with Alt held.
  * - `doubleClickFollows` (default off): a Select-tool double-click insert is fully stock (length, velocity, single note,
  *   no pitch lock, no chord audition) and becomes the note last touched; on makes it follow Cuantify like a Draw click.
  * - `ghostOtherValues` (default on): the hover ghost also shows for every other Length Quantize value, as one
  *   stock note (Cubase's own insert length for that value, toolbar velocity; no template, group or pitch lock).
+ * - Range Selection tool of the Key Editor (cuantify_range.h, src/cubase/range_tool.cpp): its button opens Cubase's own option
+ *   menu, "All Pitches" (default, Cubase untouched) / "Only the Pitches in the Box". With the second entry a range takes the
+ *   rows of the box only; every range edit leaves the other notes alone, and band and highlight show what it takes. Shift+click or
+ *   Shift+drag adds the rows of a box (start and end move outwards) or, pressed on a row of the range, takes them out; with the
+ *   first entry only inside a range, which is limited to the rows that are left from then on. The choice is the mod's own
+ *   `rangeBoxOnly` setting: Cubase only ever stores the first entry. A part of its own: a failed check or a fault switches off
+ *   nothing else.
  *
  * Layout: this file is the feature code. Every Cubase internal it relies on (symbols, hooks, vtable slots, field
  * offsets, RTTI) lives in the adapter under src/cubase/ (one unit per category, one touchpoint table); this file sees
@@ -80,13 +94,17 @@
 #include <utility>
 #include <vector>
 #include <cubays/cubays.h>
+#include "cuantify_history.h"
 #include "cuantify_logic.h"
+#include "effects_session.h"
+#include "ghost_notes.h"
 #include "cubase/adapter.h"
 #include "cubase/events.h"
 #include "cubase/event_resize.h"
 #include "cubase/midi_editor.h"
 #include "cubase/midi_insert.h"
 #include "cubase/paint.h"
+#include "cubase/range_tool.h"
 
 namespace {
 
@@ -97,6 +115,10 @@ namespace er = cuantify::cubase::er;
 namespace me = cuantify::cubase::me;
 namespace mi = cuantify::cubase::mi;
 namespace paint = cuantify::cubase::paint;
+namespace rt = cuantify::cubase::rt;
+using ghost::g_namesOff;
+using ghost::kOpaque16;
+using ghost::namesBreak;
 
 // Global mod state (plain values and opaque handles only — no raw note/viewer/part pointers across frames).
 const CuHost*       g_H                = nullptr;
@@ -114,12 +136,15 @@ TemplateState           g_template;
 GroupSnapshot           g_lastGroupSnapshot;
 SelectionSuppressor     g_selSuppressor;
 SelectionIdCache        g_lastCapturedIds;
+GroupHistory            g_history;          // the framed groups the "Previous group" key command brings back
+std::vector<uint64_t>   g_lastSelIds;       // the notes of the last selection event
 DirectSizeGesture       g_directSize;
 
 // UI-thread-only reentrancy & sequence counters.
 int                 g_inPersistenceRead = 0;
 int                 g_inInternalSetInt  = 0;
 uint64_t            g_setIntSeq         = 0;
+int                 g_inMouseDown       = 0; // depth of Cubase's own onMouseDown (it runs the whole gesture)
 
 // v2: "latest change wins" bookkeeping and user settings (UI thread only; `selected` is mod-owned).
 VelocityArbiter     g_velArbiter;
@@ -134,7 +159,8 @@ struct StampedExtraLive {
     cb::Note*    note         = nullptr;
     cb::Command* insertCmd    = nullptr; // owned by the gesture's command list when inPart==true, by us when inPart==false
     double       dtTicks      = 0.0;
-    int32_t      dp           = 0;
+    size_t       item         = 0;   // its index in the template
+    int32_t      targetPitch  = 0;   // its pitch in the group for the anchor's present pitch; outside 0..127 = dropped
     double       initLenTicks = 120.0;
     int32_t      initVel      = 100;
     bool         inPart       = true;
@@ -374,6 +400,24 @@ void loadSettings()
     logSettings("settings read", g_settings);
 }
 
+// The Range Selection tool's menu entry, owned by the mod like `selected`.
+void onRangeChoice(bool boxOnly)
+{
+    if (g_H && g_H->settingSet) g_H->settingSet(g_H, "rangeBoxOnly", boxOnly ? "true" : "false");
+}
+
+void startRangeTool()
+{
+    char buf[64]{};
+    const bool zh = refreshAndGetZhUi();
+    rt::Config c;
+    c.boxOnly       = readSettingText("rangeBoxOnly", buf, sizeof buf) && parseBoolSetting(buf, false);
+    c.textAll       = zh ? L"\u6240\u6709\u97f3\u9ad8" : L"All Pitches";                                 // 所有音高
+    c.textBox       = zh ? L"\u53ea\u9009\u6846\u5185\u7684\u97f3\u9ad8" : L"Only the Pitches in the Box"; // 只选框内的音高
+    c.choiceChanged = &onRangeChoice;
+    rt::start(c);
+}
+
 // True when a new note takes the template's velocity instead of the toolbar Insert Velocity box.
 bool templateVelocityWins()
 {
@@ -392,6 +436,9 @@ bool applyAnchorPitchRefresh(const std::vector<RawNote>& notes)
     int32_t before = next.anchorPitch;
     if (!refreshAnchorPitch(next, notes)) return false;
     publishTemplateState(next);
+    std::vector<uint64_t> ids;
+    for (const RawNote& n : notes) ids.push_back(n.id);
+    g_history.anchorMoved(ids, next.anchorPitch);
     g_H->log(g_H, CU_LOG_INFO, "template anchor pitch follows the edited note(s): %d -> %d", before, next.anchorPitch);
     return true;
 }
@@ -413,7 +460,7 @@ void refreshAnchorPitchFromViewer(cb::Viewer* viewer)
 // The pitch lock is a state (toggled by the "Toggle pitch lock" key command, see togglePitchLock), not saved across
 // restarts. It counts only while the template has an anchor pitch; otherwise it switches itself off.
 bool g_pitchLockOn = false;
-bool g_commandSet  = false; // the key command handler is registered with the core
+bool g_commandSet  = false; // key command handlers are registered with the core
 
 void pitchLockOff(const char* why)
 {
@@ -464,6 +511,7 @@ void captureSingleNoteWithCtx(cb::Note* note, cb::EditCtx* ctx, bool recordAsCap
     TemplateState next = g_template;
     if (captureSingleNote(next, lenTicks, ev::noteVelocity(note), ev::notePitch(note), cb::idOf(note))) {
         publishTemplateState(next);
+        g_history.touched(g_inMouseDown > 0);
         if (velocityGiven) g_velArbiter.onTemplateVelocityGiven();
     }
 }
@@ -499,6 +547,7 @@ void finishInteractiveEdit(cb::Viewer* viewer, cb::Note* singleHintNote, cb::Edi
             g_lastCapturedIds.clear();
             cb::Selection* sel = ev::selectionOf(viewer);
             logOversizedOnce(sel ? ev::selectionCount(sel) : -1);
+            g_history.deselected(g_inMouseDown > 0);
             break;
         }
         case FinishEditFallback::HintSingle: {
@@ -519,7 +568,24 @@ void finishInteractiveEdit(cb::Viewer* viewer, cb::Note* singleHintNote, cb::Edi
     if (captureSelection(next, g_lastGroupSnapshot, notes, liveSettings().groupTemplate)) {
         g_lastCapturedIds.set(ids);
         publishTemplateState(next);
+        g_history.edited(next, ids, g_inMouseDown > 0);
         if (velocityGiven) g_velArbiter.onTemplateVelocityGiven();
+    } else {
+        g_lastCapturedIds.clear();
+    }
+}
+
+// The selected notes become the template: a new selection, or a click on one that raised no event.
+void captureSelected(const std::vector<RawNote>& notes, const std::vector<uint64_t>& ids)
+{
+    TemplateState next = g_template;
+    if (captureSelection(next, g_lastGroupSnapshot, notes, liveSettings().groupTemplate)) {
+        g_lastCapturedIds.set(ids);
+        publishTemplateState(next);
+        g_history.framed(next, ids, g_inMouseDown > 0);
+        // Selecting note(s) puts their velocity(ies) on the template side (v2 "latest change wins") - unless every
+        // velocity equals the toolbar box (a note Cubase just inserted and auto-selected): nothing was given then.
+        if (templateVelocityDiffers(next, toolbarVelocityNow())) g_velArbiter.onTemplateVelocityGiven();
     } else {
         g_lastCapturedIds.clear();
     }
@@ -550,12 +616,15 @@ void onSelectionChange(cb::Object* sender)
         g_selSuppressor.clear();
         g_lastCapturedIds.clear();
         g_lastGroupSnapshot.clear();
+        g_lastSelIds.clear();
+        g_history.deselected(g_inMouseDown > 0);
         return;
     case SelectionEvent::OversizedCap:
         g_lastGroupSnapshot.clear();
         g_selSuppressor.clear();
         g_lastCapturedIds.clear();
         logOversizedOnce(count);
+        g_history.deselected(g_inMouseDown > 0);
         return;
     case SelectionEvent::NotUsable:
         return;
@@ -564,6 +633,7 @@ void onSelectionChange(cb::Object* sender)
         // emitted by PKeyEditViewer + paired Velocity Lane / CC lanes / List Editor,
         // Chord tool inserts, and multi-viewer Undo/Redo restores.
         g_loggedOversized = false;
+        g_lastSelIds = noteIds;
         applyAnchorPitchRefresh(notes); // a stamped group moved / transposed in place
         return;
     case SelectionEvent::SameMembership:
@@ -571,34 +641,22 @@ void onSelectionChange(cb::Object* sender)
         // re-emit ChangeEvent without membership changes (e.g., after MIDI Functions or matrix refresh).
         // Interactive length/velocity edits update g_template explicitly via finishInteractiveEdit.
         g_loggedOversized = false;
+        g_lastSelIds = noteIds;
         applyAnchorPitchRefresh(notes);
         return;
     case SelectionEvent::Changed:
         g_loggedOversized = false;
+        g_lastSelIds = noteIds;
         break;
     }
 
-    TemplateState next = g_template;
-    if (captureSelection(next, g_lastGroupSnapshot, notes, liveSettings().groupTemplate)) {
-        g_lastCapturedIds.set(noteIds);
-        publishTemplateState(next);
-        // Selecting note(s) puts their velocity(ies) on the template side (v2 "latest change wins") - unless every
-        // velocity equals the toolbar box (a note Cubase just inserted and auto-selected): nothing was given then.
-        if (templateVelocityDiffers(next, toolbarVelocityNow())) g_velArbiter.onTemplateVelocityGiven();
-    } else {
-        g_lastCapturedIds.clear();
-    }
+    captureSelected(notes, noteIds);
 }
 
 // ---------------------------------------------------------------------------
 // v2 hover ghost: what a Draw click would insert, drawn translucent inside Cubase's own note painting
 // ---------------------------------------------------------------------------
-constexpr uint16_t kGhostFillAlpha16   = 0x6B00; // ~42 %: the default opacity of the ghost
-constexpr uint16_t kGhostBorderAlpha16 = 0x6B00;
-constexpr int32_t  kGhostInvalidatePad = 2;      // px around the ghost that are repainted when it moves
-constexpr int32_t  kGhostDirtyPad      = 4;      // MEventViewer::drawEvents widens the dirty rect by event margins
 constexpr int      kGhostDiagBudget    = 8;      // geometry cross-checks against Cubase's own getEventRect
-constexpr int32_t  kGhostBorderWidthPx = 1;      // 1 px pen, as Cubase's own note border
 
 // One ghost note as plain values (me::GhostNote). Geometry is kept in project time + displayed pitch and turned into
 // pixels at paint time, so zooming or scrolling while the mouse is still keeps the ghost on the grid.
@@ -613,7 +671,8 @@ struct GhostState {
 };
 
 GhostState  g_ghost;
-int         g_inMouseDown   = 0;       // depth of Cubase's own onMouseDown (it runs the whole gesture)
+HoverAsk             g_hoverAsk;       // what the hover's group pitches below were asked for (hoverAnswerStillGood)
+std::vector<int32_t> g_hoverPitches;
 bool        g_ghostBroken   = false;   // an exception inside a Cubase call switched the ghost off for this session
 cb::Viewer* g_hoverViewer   = nullptr; // the Key Editor the pointer is over (null after leave / mouse-down / viewer dtor) and the
 int32_t     g_hoverPt[2]    = { 0, 0 };// pointer there (view coordinates): a Shift press / release re-evaluates the ghost from here
@@ -621,7 +680,6 @@ POINT       g_hoverScreen   = { 0, 0 };// the cursor in screen coordinates at th
 cb::Viewer* g_pressViewer   = nullptr; // the Key Editor last clicked, the point and the cursor of that click: until the mouse moves
 int32_t     g_pressPt[2]    = { 0, 0 };// again the pointer is still over that editor, though the hover ended with the click
 POINT       g_pressScreen   = { 0, 0 };
-bool        g_namesOff      = false;   // the note-name text failed: the ghost goes on without names for this session
 int         g_ghostDiagLeft = kGhostDiagBudget;
 int         g_ghostDiagLeftStock = kGhostDiagBudget; // the same cross-check for the stock ghost (other Length Quantize values)
 
@@ -652,7 +710,7 @@ void ghostInvalidate(cb::Viewer* viewer, const std::vector<GhostNoteModel>& note
     PxRect u = rc[0];
     for (size_t i = 1; i < rc.size(); ++i) u = unionRect(u, rc[i]);
     for (int spot = 0; locked && spot < kLockSpots; ++spot) u = unionRect(u, lockChip(rc[0], spot));
-    u = inflateRect(u, kGhostInvalidatePad);
+    u = inflateRect(u, ghost::kInvalidatePad);
     me::invalidate(viewer, u);
 }
 
@@ -749,42 +807,46 @@ void ghostBreak(const char* what, bool fromPaint = false)
     else           ghostHide("exception in a Cubase call");
 }
 
-// Text problems cost the text only: the ghost, and the lock mark on it, go on.
-void namesBreak(const char* what)
+bool askScaleSnap(void* viewer, int32_t& pitch, double projTime, int32_t delta)
 {
-    if (g_namesOff) return;
-    g_namesOff = true;
-    if (cb::lastFault()) {
-        g_H->log(g_H, CU_LOG_ERROR, "ghost note names off for this session: exception 0x%08lX in %s",
-                 static_cast<unsigned long>(cb::lastFault()), what);
-    } else {
-        g_H->log(g_H, CU_LOG_WARN, "ghost note names off for this session: %s unavailable", what);
-    }
+    return me::scaleSnapPitch(static_cast<cb::Viewer*>(viewer), pitch, projTime, delta);
 }
 
-// Builds the ghost notes for a Draw click at (snapped, displayedPitch). False when nothing would be
-// inserted (out of range, hidden by a folded keyboard, no usable length). lockedStoredPitch != kNoAnchorPitch
-// (pitch lock) puts the anchor on that stored pitch instead of the pointer's row.
-bool buildGhostModel(cb::Viewer* viewer, cb::EditCtx* ctx, const TemplateState& tpl, double snapped, int32_t displayedPitch,
-                     int32_t lockedStoredPitch, bool useTemplateVelocity, int32_t toolbarVelocity,
-                     std::vector<GhostNoteModel>& out, int32_t& storedAnchorPitch)
+// The stored pitches of the template group with its anchor at anchorPartStart on anchorPitch, one per item: the ghost, the stamp
+// and the Alt pitch drag all ask here. With Cubase's Snap Pitch Editing on the group moves inside the scale (scaleGroupPitches);
+// off, or while the pitch lock holds the anchor, every note keeps its interval. Empty when the template is no group.
+std::vector<int32_t> groupPitchesAt(cb::Viewer* viewer, cb::EditCtx* ctx, const TemplateState& tpl, double anchorPartStart,
+                                    int32_t anchorPitch, bool pitchLocked)
+{
+    if (!tpl.isGroup() || pitchLocked || !me::scaleSnapOn(viewer)) return plainGroupPitches(tpl, anchorPitch);
+
+    const bool transposed = me::transposeDisplayActive(viewer);
+    std::vector<GroupNotePlace> places(tpl.items.size());
+    for (size_t i = 0; i < places.size(); ++i) {
+        double partStart = 0.0, partLen = 0.0;
+        if (!ev::ticksOffsetToPartSpan(ctx, anchorPartStart, tpl.items[i].dtTicks, tpl.items[i].lengthTicks, partStart, partLen)) continue;
+        GroupNotePlace& at = places[i];
+        at.projTime = scaleTime(ev::partToProject(ctx, partStart));
+        at.usable   = std::isfinite(at.projTime);
+        if (at.usable && transposed) at.displayOffset = me::transposeOffset(viewer, ctx, at.projTime);
+    }
+    return scaleGroupPitches(tpl, anchorPitch, places, me::keyboardFolded(viewer), &askScaleSnap, viewer);
+}
+
+// Builds the ghost notes for a Draw click at the snapped time, the anchor on storedAnchorPitch and a group on groupPitches. False
+// when nothing would be inserted (out of range, hidden by a folded keyboard, no usable length).
+bool buildGhostModel(cb::Viewer* viewer, cb::EditCtx* ctx, const TemplateState& tpl, double snapped, int32_t storedAnchorPitch,
+                     const std::vector<int32_t>& groupPitches, bool useTemplateVelocity, int32_t toolbarVelocity,
+                     std::vector<GhostNoteModel>& out)
 {
     out.clear();
-    bool transposed = me::transposeDisplayActive(viewer);
-    int32_t anchorOffset = 0;
-    if (transposed) {
-        anchorOffset = me::transposeOffset(viewer, ctx, snapped);
-    }
-    storedAnchorPitch = lockedStoredPitch != kNoAnchorPitch ? lockedStoredPitch : displayedPitch - anchorOffset;
-
-    GhostPlan plan = buildGhostPlan(tpl, storedAnchorPitch, useTemplateVelocity, toolbarVelocity);
+    GhostPlan plan = buildGhostPlan(tpl, storedAnchorPitch, groupPitches, useTemplateVelocity, toolbarVelocity);
     if (plan.notes.empty()) return false;
 
     double anchorPartStart = ev::projectToPart(ctx, snapped);
     if (!std::isfinite(anchorPartStart)) return false;
 
-    bool folded = me::keyboardFolded(viewer);
-    int32_t rowH = keyRowHeight(me::verticalZoom(viewer));
+    const ghost::Place place = ghost::placeIn(viewer, ctx);
     out.reserve(plan.notes.size());
 
     for (const auto& n : plan.notes) {
@@ -797,40 +859,15 @@ bool buildGhostModel(cb::Viewer* viewer, cb::EditCtx* ctx, const TemplateState& 
         }
 
         GhostNoteModel m;
-        m.projStart = ev::partToProject(ctx, pStart);
-        m.projEnd   = ev::partToProject(ctx, pStart + pLen);
-        if (!std::isfinite(m.projStart) || !std::isfinite(m.projEnd)) continue;
-
-        int32_t offset = 0;
-        if (transposed) {
-            offset = me::transposeOffset(viewer, ctx, m.projStart);
-        }
-        m.displayPitch = n.pitch + offset;
-        if (m.displayPitch < kMinPitch || m.displayPitch > kMaxPitch) continue;
-        if (folded) {
-            // A pitch the folded keyboard hides is drawn in the bottom row by Cubase: not shown.
-            int32_t bottom = me::pitchBottomY(viewer, m.displayPitch);
-            int32_t back = me::yToPitch(viewer, bottom - rowH / 2);
-            if (back != m.displayPitch) continue;
-        }
-
-        me::NoteProbe probe;
-        probe.viewer   = viewer;
-        probe.ctx      = ctx;
-        probe.pitch    = n.pitch;
-        probe.velocity = n.velocity;
-        probe.start    = pStart;
-        probe.length   = pLen;
-        if (!me::noteColor(probe)) {
+        switch (ghost::make(place, pStart, pLen, n.pitch, n.velocity, m)) {
+        case ghost::Made::NotShown:
+            continue;
+        case ghost::Made::NoColour:
             ghostBreak("PMidiViewer::getEventColor");
             out.clear();
             return false;
-        }
-        std::memcpy(m.body, probe.color, sizeof m.body);
-        if (!g_namesOff) {
-            char16_t name[me::kNoteNameChars];
-            if (me::noteName(probe, name)) m.name = name;
-            else                           namesBreak("the note label");
+        case ghost::Made::Yes:
+            break;
         }
         out.push_back(std::move(m));
     }
@@ -843,6 +880,7 @@ void ghostOnMove(cb::Viewer* viewer, const int32_t* pt)
     if (g_ghostBroken || !viewer || !pt || !onUiThread()) return;
 
     if (!me::isKeyEditor(viewer)) return;  // Drum / List editors share the slot
+    fxui::editorUsed(viewer);
     g_hoverViewer = viewer;
     g_hoverPt[0]  = pt[0];
     g_hoverPt[1]  = pt[1];
@@ -857,6 +895,7 @@ void ghostOnMove(cb::Viewer* viewer, const int32_t* pt)
     if (gate.kind == HoverVerdict::Kind::Hide)   { ghostHide(gate.reason); return; }
     if (gate.kind == HoverVerdict::Kind::Ignore) return;
 
+    if (fxui::openIn(viewer)) { ghostHide("note effects"); return; }
     if (me::noteExpressionActive(viewer)) { ghostHide(kHoverNoteExpression); return; }
     if (!viewerToolInserts(viewer, altKeyDown())) { ghostHide(kHoverToolNoInsert); return; }
 
@@ -903,13 +942,36 @@ void ghostOnMove(cb::Viewer* viewer, const int32_t* pt)
         return;
     }
 
+    // The pitch lock puts the anchor on its stored pitch instead of the pointer's row.
+    int32_t storedAnchor = lockedPitch;
+    if (lockedPitch == kNoAnchorPitch) {
+        storedAnchor = displayed - (me::transposeDisplayActive(viewer) ? me::transposeOffset(viewer, ctx, snapped) : 0);
+    }
+    // Asked on every move (a large group: on every new cell, row or age, see HoverAsk): the scale and the chord track change without
+    // telling the mod.
+    HoverAsk ask;
+    ask.atMs        = GetTickCount64();
+    ask.viewerKey   = reinterpret_cast<uintptr_t>(viewer);
+    ask.ctxKey      = static_cast<uintptr_t>(cb::idOf(ctx));
+    ask.tplSeq      = g_templateSeq;
+    ask.snapped     = snapped;
+    ask.anchorPitch = storedAnchor;
+    ask.scaleOn     = tpl.isGroup() && me::scaleSnapOn(viewer);
+    ask.pitchLock   = lockedPitch != kNoAnchorPitch;
+    ask.transposed  = me::transposeDisplayActive(viewer);
+    ask.folded      = me::keyboardFolded(viewer);
+    if (!hoverAnswerStillGood(g_hoverAsk, ask, tpl.items.size()) || g_hoverPitches.size() != tpl.items.size()) {
+        g_hoverPitches = groupPitchesAt(viewer, ctx, tpl, ev::projectToPart(ctx, snapped), storedAnchor, ask.pitchLock);
+        g_hoverAsk     = ask;
+    }
+    const std::vector<int32_t>& groupPitches = g_hoverPitches;
+
     const GhostKey key = makeGhostKey(snapped, displayed, lockedPitch, cuantifyOn, g_templateSeq, snapIdx, useTplVel, toolbarVel,
-                                      static_cast<uintptr_t>(cb::idOf(ctx)), stockLen);
+                                      static_cast<uintptr_t>(cb::idOf(ctx)), stockLen, groupPitches);
     if (g_ghost.visible && g_ghost.viewer == viewer && g_ghost.key == key) return; // nothing changed
 
     std::vector<GhostNoteModel> model;
-    int32_t storedAnchor = displayed;
-    if (!buildGhostModel(viewer, ctx, tpl, snapped, displayed, lockedPitch, useTplVel, toolbarVel, model, storedAnchor)) {
+    if (!buildGhostModel(viewer, ctx, tpl, snapped, storedAnchor, groupPitches, useTplVel, toolbarVel, model)) {
         ghostHide(g_ghostBroken ? "exception in a Cubase call" : "nothing would be inserted here");
         return;
     }
@@ -965,15 +1027,6 @@ void ghostOnMove(cb::Viewer* viewer, const int32_t* pt)
     }
 }
 
-constexpr uint16_t kOpaque16 = 0xFFFF;
-// The names of the ghost notes: white with a soft dark edge. Cubase picks black or white by the opaque note colour; the ghost's
-// body is mostly the editor background (58 %), so on Cubase's dark rows even a pale note colour stays too dark for black text.
-// The edge keeps the white readable where the user made the background light.
-constexpr uint16_t kNameInk16[4]  = { kOpaque16, kOpaque16, kOpaque16, kOpaque16 };
-constexpr uint16_t kNameEdge16[4] = { 0, 0, 0, 0x6000 };
-// The edge is four of the five text draws of a name: larger groups go without it, or one repaint takes longer than a frame.
-constexpr size_t   kNameEdgeMaxNotes = 32;
-
 // The padlock beside the anchor: the square in the opaque note colour with the note's black border, the lock in the colour
 // Cubase would write on it.
 void paintLockMark(const paint::Pass& pass, const LockMark& mark, const uint16_t body[4])
@@ -989,7 +1042,7 @@ void paintLockMark(const paint::Pass& pass, const LockMark& mark, const uint16_t
         const int32_t rect[4] = { r.l, r.t, r.r, r.b };
         paint::fillRect(pass, rect, ink);
     }
-    paint::frameRectClipped(pass, chip, chip, border, kGhostBorderWidthPx);
+    paint::frameRectClipped(pass, chip, chip, border, ghost::kBorderWidthPx);
 }
 
 // Paint: after Cubase drew the real notes, before the playhead and part borders (drawForeground).
@@ -1005,41 +1058,17 @@ void paintGhostImpl(cb::Viewer* viewer, cb::PortDevice* port, const int32_t* dir
         return; // not rectangular notes: Cubase paints those through a shape path; no home-made look
     }
 
-    const uint16_t* edge = g_ghost.notes.size() <= kNameEdgeMaxNotes ? kNameEdge16 : nullptr;
-    paint::NoteFont font;
-    if (!g_namesOff && me::notesAreNamed(viewer) && !paint::openNoteFont(font)) namesBreak("the note name font");
-
-    for (size_t i = 0; i < rc.size() && i < g_ghost.notes.size(); ++i) {
-        if (!rectsIntersect(rc[i], dirtyR, kGhostDirtyPad)) continue;
-        int32_t rect[4] = { rc[i].l, rc[i].t, rc[i].r, rc[i].b };
-        const GhostNoteModel& m = g_ghost.notes[i];
-
-        uint16_t fill[4] = { m.body[0], m.body[1], m.body[2], kGhostFillAlpha16 };
-        paint::fillRect(pass, rect, fill);
-
-        // The name between fill and border, as Cubase paints it, at the size it needs on a real note.
-        if (!g_namesOff && !m.name.empty() && noteNameShown(rc[i], font.size)) {
-            if (!paint::drawNoteText(pass, font, m.name.c_str(), rc[i], kNameInk16, edge)) namesBreak("the note name painting");
-        }
-
-        // Border exactly as Cubase's own rectangular note border: clip to the note, widen the frame by 5 px each side
-        // when the note is under 3 px wide, 1 px pen, frame, restore clip.
-        const PxRect fr = ghostBorderFrame(rc[i]);
-        int32_t frame[4] = { fr.l, fr.t, fr.r, fr.b };
-        uint16_t border[4] = { 0, 0, 0, kGhostBorderAlpha16 }; // unselected active note border: palette colour 0 = black
-        paint::frameRectClipped(pass, rect, frame, border, kGhostBorderWidthPx);
-    }
-    if (!paint::closeNoteFont(font)) namesBreak("the note name font");
+    ghost::paint(pass, viewer, g_ghost.notes, rc, dirtyR);
 
     if (g_ghost.key.pitchLock) {
         if (g_ghost.lockSpot < 0) g_ghost.lockSpot = lockSpot(rc, paint::currentClip(pass));
         const LockMark mark = lockMark(lockChip(rc[0], std::max(g_ghost.lockSpot, 0)));
-        if (rectsIntersect(mark.chip, dirtyR, kGhostDirtyPad)) paintLockMark(pass, mark, g_ghost.notes[0].body);
+        if (rectsIntersect(mark.chip, dirtyR, ghost::kDirtyPad)) paintLockMark(pass, mark, g_ghost.notes[0].body);
     }
 }
 
 // ---------------------------------------------------------------------------
-// The short reason at the pointer when the pitch lock could not be turned on: a line in the tooltip colours, painted in the
+// The short reason at the pointer when a key command did nothing: a line in the tooltip colours, painted in the
 // Key Editor with the note name font; it goes by itself, on a click and on the next toggle.
 // ---------------------------------------------------------------------------
 constexpr UINT     kHintMs         = 3000;
@@ -1048,7 +1077,7 @@ constexpr uint16_t kHintInk16[4]   = { 0, 0, 0, kOpaque16 };
 
 struct HintState {
     cb::Viewer*     viewer = nullptr;  // null = no hint; the dtor hook drops it
-    const char16_t* text   = nullptr;  // a literal of pitchLockRefusalHint
+    const char16_t* text   = nullptr;  // a literal of pitchLockRefusalHint or groupRecallHint
     int32_t         pt[2]  = { 0, 0 };
     int32_t         width  = 0;        // of the text
     PxRect          area;              // hintArea: what is repainted
@@ -1100,7 +1129,7 @@ void hintShow(cb::Viewer* viewer, const int32_t pt[2], const char16_t* text)
 
 void paintHintImpl(cb::PortDevice* port, const int32_t* dirty)
 {
-    if (g_namesOff || !rectsIntersect(g_hint.area, PxRect{ dirty[0], dirty[1], dirty[2], dirty[3] }, kGhostDirtyPad)) return;
+    if (g_namesOff || !rectsIntersect(g_hint.area, PxRect{ dirty[0], dirty[1], dirty[2], dirty[3] }, ghost::kDirtyPad)) return;
     paint::Pass pass;
     paint::NoteFont font;
     if (!paint::begin(port, pass)) return;
@@ -1258,6 +1287,22 @@ int32_t onGetInsertVelocity(cb::Viewer* viewer, int32_t pitch)
     return mi::original::getInsertVelocity(viewer, pitch);
 }
 
+// The stamped notes are selected: when they are the group itself (same intervals, times, lengths, velocities), an edit of
+// them edits that group's entry in the history.
+void followStampedCopies(cb::Viewer* viewer, const std::vector<uint64_t>& stampedIds)
+{
+    std::vector<RawNote> notes;
+    std::vector<uint64_t> ids;
+    bool exceededCap = false;
+    if (!ev::selectedNotes(viewer, notes, ids, exceededCap) || ids.size() != stampedIds.size() ||
+        !std::is_permutation(ids.begin(), ids.end(), stampedIds.begin())) {
+        return;
+    }
+    TemplateState copies;
+    GroupSnapshot snapshot;
+    if (captureSelection(copies, snapshot, notes, true)) g_history.stamped(copies, ids);
+}
+
 // 7. MidiNoteInsertionManipulator::Adapter::run
 uint8_t onInsertRun(cb::InsertRun* run)
 {
@@ -1315,6 +1360,7 @@ uint8_t onInsertRun(cb::InsertRun* run)
                     publishTemplateState(next);
                 }
             }
+            followStampedCopies(viewer, stampedIds);
         } else {
             // Single-note insert (or Cuantify before first note touched, or stock mode):
             // capture the final drawn note's length & velocity as the single-note template.
@@ -1410,11 +1456,10 @@ void auditionStampedChord(cb::ViewerAdapter* viewerAdapter, cb::EditCtx* ctx, bo
     if (!viewer || !ctx || !g_scope.anchorNote || !mi::feedbackOn(viewerAdapter)) return;
 
     ScopedChainAudition chain(viewer, held);
-    const int32_t anchorPitch = ev::notePitch(g_scope.anchorNote);
     for (const auto& en : g_scope.extraNotes) {
         // A drop that failed (dropStampedExtraNote) leaves the note on the anchor's absolute pitch: not part of the chord.
         if (!en.inPart || !en.note) continue;
-        if (!isChordAuditionMember(en.inPart, en.note != nullptr, en.dtTicks, anchorPitch, en.dp, ev::notePitch(en.note))) continue;
+        if (!isChordAuditionMember(en.inPart, en.note != nullptr, en.dtTicks, en.targetPitch, ev::notePitch(en.note))) continue;
         mi::audition(viewer, en.note, ctx, held);
     }
 }
@@ -1453,8 +1498,9 @@ void onGestureStart(cb::Gesture* state)
 
     int32_t stockVel = static_cast<int32_t>(mi::gestureBaselineVelocity(state));
 
-    GroupStampResult stamp = buildGroupStamp(g_template, anchorStartTicks, g_scope.initAnchorPitch,
-                                             templateVelocityWins(), stockVel);
+    const std::vector<int32_t> pitches = groupPitchesAt(g_scope.viewer, ctx, g_template, anchorPartStart, g_scope.initAnchorPitch,
+                                                        g_scope.pitchLocked);
+    GroupStampResult stamp = buildGroupStamp(g_template, anchorStartTicks, pitches, templateVelocityWins(), stockVel);
 
     g_scope.extraNotes.clear();
     g_scope.extraNotes.reserve(stamp.notes.size());
@@ -1471,7 +1517,7 @@ void onGestureStart(cb::Gesture* state)
         if (extraNote) {
             cb::Command* insertCmd = commands ? mi::lastInsertCommandFor(commands, extraNote) : nullptr;
             g_scope.extraNotes.push_back(StampedExtraLive{
-                extraNote, insertCmd, dtTicks, spec.dp, spec.lengthTicks, spec.velocity, true
+                extraNote, insertCmd, dtTicks, spec.item, spec.pitch, spec.lengthTicks, spec.velocity, true
             });
         }
     }
@@ -1605,7 +1651,7 @@ void onGestureMove(cb::Gesture* state, const int32_t* ptXY, uint32_t mods)
     if (g_scope.pitchLocked) logPinnedMove(realMods, mods, anchorPitchBefore, anchorPitchAfter);
 
     // Cubase's stock onMove loops the gesture's inserted notes and sets every note's pitch/velocity to the anchor's
-    // absolute value. Restore relative intervals & velocities, and cleanly drop/restore notes whose target pitch
+    // absolute value. Restore the group's pitches & relative velocities, and cleanly drop/restore notes whose target pitch
     // leaves/re-enters 0..127.
     if (anchorPitchAfter != anchorPitchBefore || anchorVelAfter != anchorVelBefore) {
         cb::EditCtx*       ctx           = mi::gestureContext(state);
@@ -1614,11 +1660,20 @@ void onGestureMove(cb::Gesture* state, const int32_t* ptXY, uint32_t mods)
         cb::Object*        view          = mi::adapterSelectionView(viewerAdapter);
         cb::Selection*     sel           = view ? ev::viewSelection(view) : nullptr;
 
+        // The group on the new row is what a stamp on that row gives.
+        const bool pitchMoved = anchorPitchAfter != anchorPitchBefore;
+        if (pitchMoved && ctx) {
+            const std::vector<int32_t> pitches = groupPitchesAt(g_scope.viewer, ctx, g_template, ev::noteStart(g_scope.anchorNote),
+                                                                anchorPitchAfter, g_scope.pitchLocked);
+            for (auto& en : g_scope.extraNotes) {
+                if (en.item < pitches.size()) en.targetPitch = pitches[en.item];
+            }
+        }
+
         bool membershipChanged = false;
         for (auto& en : g_scope.extraNotes) {
             // planExtraUpdate (cuantify_logic.h): drop out-of-range extras, restore returning ones, follow with the rest
-            ExtraPlan plan = planExtraUpdate(en.note != nullptr, en.inPart, en.dp, anchorPitchBefore, anchorPitchAfter,
-                                             anchorVelBefore, anchorVelAfter);
+            ExtraPlan plan = planExtraUpdate(en.note != nullptr, en.inPart, en.targetPitch, pitchMoved, anchorVelAfter != anchorVelBefore);
             switch (plan.step) {
             case ExtraPlan::Step::Skip:
                 break;
@@ -1652,7 +1707,7 @@ void onGestureMove(cb::Gesture* state, const int32_t* ptXY, uint32_t mods)
         // Cubase's own retrigger of the anchor (event 4 after a pitch change, event 3 after a velocity change, both
         // inside the stock onMove) stopped every held extra and knows nothing of their corrected pitch / velocity.
         // Pitch drag: held again, like the anchor. Velocity drag: one-shot, like the anchor's.
-        auditionStampedChord(viewerAdapter, ctx, /*held=*/anchorPitchAfter != anchorPitchBefore);
+        auditionStampedChord(viewerAdapter, ctx, /*held=*/pitchMoved);
     }
 }
 
@@ -1851,8 +1906,25 @@ uint8_t runUndoOrRedoStep(uint8_t (*origFn)(cb::EditStep*), cb::EditStep* step)
     return ok;
 }
 
-uint8_t onEditStepUndo(cb::EditStep* step) { return runUndoOrRedoStep(&ev::original::editStepUndo, step); }
-uint8_t onEditStepRedo(cb::EditStep* step) { return runUndoOrRedoStep(&ev::original::editStepRedo, step); }
+uint8_t onEditStepUndo(cb::EditStep* step)
+{
+    if (g_active.load(std::memory_order_acquire)) rt::stepUndone(step);
+    fxui::editStep();
+    return runUndoOrRedoStep(&ev::original::editStepUndo, step);
+}
+
+uint8_t onEditStepRedo(cb::EditStep* step)
+{
+    if (g_active.load(std::memory_order_acquire)) rt::stepRedone(step);
+    fxui::editStep();
+    return runUndoOrRedoStep(&ev::original::editStepRedo, step);
+}
+
+void onEditStepAdded(cb::EditStep* step)
+{
+    if (g_active.load(std::memory_order_acquire)) rt::stepAdded(step);
+    fxui::editStep();
+}
 
 uint8_t onPostSelChange(cb::Object* view, cb::Selection* sel)
 {
@@ -2248,6 +2320,35 @@ uint8_t onMouseLeave(cb::Viewer* viewer, cb::Object* arg)
     return r;
 }
 
+// A press that touches the selection again after a recall (pressTouchesSelection) and is on one of its notes.
+bool pressTouchesRecalled(cb::Viewer* viewer, const int32_t* ptXY)
+{
+    const bool modifierHeld = ((GetAsyncKeyState(VK_SHIFT) | GetAsyncKeyState(VK_CONTROL) | GetAsyncKeyState(VK_MENU)) & 0x8000) != 0;
+    const bool leftButton   = (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0;
+    cb::Tool* tool = me::isKeyEditor(viewer) ? me::currentTool(viewer) : nullptr;
+    if (!tool || !pressTouchesSelection(g_history.recalled(), leftButton, modifierHeld, me::isSelectTool(tool), me::isDrawTool(tool))) {
+        return false;
+    }
+    cb::Note* note = me::noteAt(viewer, ptXY);
+    return note && ev::noteSelected(note);
+}
+
+// The viewer of a press that touches the selection, until its gesture ends (the dtor hook drops it).
+cb::Viewer* g_touchViewer = nullptr;
+
+// After that gesture: what is selected now is what was touched.
+void touchSelection(cb::Viewer* viewer)
+{
+    std::vector<RawNote> notes;
+    std::vector<uint64_t> ids;
+    bool exceededCap = false;
+    if (!ev::selectedNotes(viewer, notes, ids, exceededCap)) return;
+    g_selSuppressor.clear(); // armed for this very selection by the recall
+    g_lastSelIds = ids;
+    captureSelected(notes, ids);
+    g_H->log(g_H, CU_LOG_INFO, "previous group: a click on the selection touched it again (%zu note(s))", notes.size());
+}
+
 // 39. PMidiViewer::onMouseDown: the real notes take over; Cubase runs the whole gesture inside this call
 uint8_t onMouseDown(cb::Viewer* viewer, const int32_t* ptXY)
 {
@@ -2255,15 +2356,29 @@ uint8_t onMouseDown(cb::Viewer* viewer, const int32_t* ptXY)
     if (!g_active.load(std::memory_order_acquire)) return me::original::mouseDown(viewer, ptXY);
     if (viewer && viewer == g_ghost.viewer) ghostHide("mouse down");
     if (g_hint.viewer) hintHide();
+    if (g_inMouseDown == 0 && fxui::mouseDown(viewer, ptXY)) return 1;   // a click in the box of the note effects makes the notes
+    // Shift / Ctrl (and the right button) keep the selection being built; any other press starts a new one.
+    g_history.press(((GetAsyncKeyState(VK_SHIFT) | GetAsyncKeyState(VK_CONTROL) | GetAsyncKeyState(VK_RBUTTON)) & 0x8000) != 0);
     g_pressViewer = nullptr;
     if (viewer && ptXY && me::isKeyEditor(viewer)) {
+        fxui::editorUsed(viewer);
         g_pressViewer = viewer;
         g_pressPt[0]  = ptXY[0];
         g_pressPt[1]  = ptXY[1];
         GetCursorPos(&g_pressScreen);
     }
-    DepthGuard dg(g_inMouseDown);
-    return me::original::mouseDown(viewer, ptXY);
+    if (viewer && ptXY && g_inMouseDown == 0 && pressTouchesRecalled(viewer, ptXY)) g_touchViewer = viewer;
+    uint8_t r = 0;
+    {
+        DepthGuard dg(g_inMouseDown);
+        r = me::original::mouseDown(viewer, ptXY);
+    }
+    rt::mouseDownDone(viewer);
+    if (g_inMouseDown == 0 && g_touchViewer) {
+        if (g_touchViewer == viewer && g_active.load(std::memory_order_acquire)) touchSelection(viewer);
+        g_touchViewer = nullptr;
+    }
+    return r;
 }
 
 void __cdecl recheckGhostTool(void*)
@@ -2290,8 +2405,11 @@ void* onViewerDtor(cb::Viewer* viewer, uint32_t flags)
 {
     if (viewer && viewer == g_hoverViewer) g_hoverViewer = nullptr;
     if (viewer && viewer == g_pressViewer) g_pressViewer = nullptr;
+    if (viewer && viewer == g_touchViewer) g_touchViewer = nullptr;
     if (viewer && viewer == g_ghost.viewer) ghostForget();
     if (viewer && viewer == g_hint.viewer) hintForget();
+    fxui::viewerGone(viewer);
+    rt::viewerGone(viewer);
     if (viewer && viewer == g_deferredInv.viewer) { g_deferredInv.viewer = nullptr; g_deferredInv.notes.clear(); }
     return me::original::viewerDtor(viewer, flags);
 }
@@ -2318,6 +2436,7 @@ void onDrawEvents(cb::Viewer* viewer, cb::PortDevice* portDevice, const int32_t*
 {
     me::original::drawEvents(viewer, portDevice, dirtyRect);
     drawGhostPass(viewer, portDevice, dirtyRect);
+    if (g_active.load(std::memory_order_acquire) && onUiThread()) fxui::paintOver(viewer, portDevice, dirtyRect);
     if (g_hint.viewer && viewer == g_hint.viewer && portDevice && dirtyRect && g_active.load(std::memory_order_acquire) &&
         onUiThread() && !paintHintSeh(portDevice, dirtyRect)) {
         namesBreak("the hint painting");                          // the box is not painted again; its timer clears the state
@@ -2437,6 +2556,93 @@ void onPitchLockCommand(void*, const char*)
     togglePitchLock();
 }
 
+// The "Previous group" key command (mod.json `commands`): the framed group before the current one becomes the template, as
+// if it had just been framed. Nothing else changes; a press while a gesture runs does nothing.
+void previousGroup()
+{
+    if (g_hint.viewer) hintHide();
+    if (g_scope.depth > 0 || g_inMouseDown > 0 || anyMouseButtonDown()) {
+        g_H->log(g_H, CU_LOG_INFO, "previous group: not switched (a mouse gesture is running)");
+        return;
+    }
+    int32_t pt[2] = { 0, 0 };
+    cb::Viewer* pointed = editorUnderPointer(pt);
+    bool cuantify = false;
+    if (pointed) {
+        cuantify = viewerSnapIsCuantify(pointed);
+    } else if (cb::SnapValue* ls = mi::globalSnap()) {
+        cuantify = mi::snapValue(ls) == kCuantifySnapIndex;
+    }
+    TemplateState next;
+    const GroupRecall verdict = !cuantify                 ? GroupRecall::NotCuantify
+                                : g_history.previous(next) ? GroupRecall::Done
+                                                           : GroupRecall::NothingToSwitchTo;
+    if (const char16_t* why = groupRecallHint(verdict, pointed != nullptr, refreshAndGetZhUi())) hintShow(pointed, pt, why);
+    switch (verdict) {
+    case GroupRecall::NotCuantify:
+        g_H->log(g_H, CU_LOG_INFO, "previous group: not switched (Length Quantize is not Cuantify)");
+        return;
+    case GroupRecall::NothingToSwitchTo:
+        g_H->log(g_H, CU_LOG_INFO, "previous group: not switched (no other group)");
+        return;
+    case GroupRecall::Done:
+        break;
+    }
+    publishTemplateState(next);
+    g_lastGroupSnapshot.clear();
+    // The editor's selection stays: a repeated event for it must not capture it over the group just brought back.
+    g_selSuppressor.armAdditional(g_lastSelIds);
+    if (templateVelocityDiffers(next, toolbarVelocityNow())) g_velArbiter.onTemplateVelocityGiven();
+    g_H->log(g_H, CU_LOG_INFO, "previous group: %zu of %zu (%zu notes, anchor pitch %d)", g_history.position(), g_history.size(),
+             next.items.size(), next.anchorPitch);
+    if (pointed) ghostOnMove(pointed, pt); // at once, with the pointer resting
+}
+
+void onPreviousGroupCommand(void*, const char*)
+{
+    if (!g_active.load(std::memory_order_acquire) || !onUiThread()) return;
+    previousGroup();
+}
+
+// The "Note Effects" key command: opens the popup for the range or the selected notes, and closes it again.
+void onNoteEffectsCommand(void*, const char*)
+{
+    if (!g_active.load(std::memory_order_acquire) || !onUiThread()) return;
+    if (g_hint.viewer) hintHide();
+    int32_t pt[2] = { 0, 0 };
+    cb::Viewer* pointed = editorUnderPointer(pt);
+    const fxui::Toggled done = fxui::toggle(pointed);
+    if (done == fxui::Toggled::Opened) ghostHide("note effects");
+    if (done == fxui::Toggled::NothingChosen && pointed) hintShow(pointed, pt, noteEffectsHint(NoteEffectsHint::NothingChosen, refreshAndGetZhUi()));
+}
+
+bool onEffectTemplate(const std::vector<RawNote>& notes)
+{
+    TemplateState next;
+    GroupSnapshot snapshot;
+    if (!captureSelection(next, snapshot, notes, true)) return false;
+    // A preview has no editor identities. Never tie a later selection edit to this shape.
+    next.anchorId = 0;
+    g_lastGroupSnapshot.clear();
+    g_lastCapturedIds.clear();
+    g_selSuppressor.armAdditional(g_lastSelIds);
+    publishTemplateState(next);
+    g_history.press(false);
+    g_history.framed(next, {}, false);
+    g_velArbiter.onTemplateVelocityGiven();
+    g_H->log(g_H, CU_LOG_INFO, "note effects: stored %zu preview notes as template", notes.size());
+    return true;
+}
+
+void onNoteEffectsRefused(cb::Viewer* viewer, const int32_t at[2], fxui::Refused why)
+{
+    const NoteEffectsHint hint = why == fxui::Refused::Recording ? NoteEffectsHint::Recording
+                                 : why == fxui::Refused::Locked  ? NoteEffectsHint::Locked
+                                 : why == fxui::Refused::Kept    ? NoteEffectsHint::Kept
+                                                                 : NoteEffectsHint::NotWritten;
+    hintShow(viewer, at, noteEffectsHint(hint, refreshAndGetZhUi()));
+}
+
 uint64_t onKeyDown(cb::Object* view, const int16_t* keyEvent)
 {
     uint64_t r = me::original::keyDown(view, keyEvent);
@@ -2460,7 +2666,11 @@ void deactivate()
     g_deactivated = true;
     g_active.store(false, std::memory_order_release);
 
-    if (g_commandSet && g_H && CU_HOST_HAS_FN(g_H, commandSetHandler)) g_H->commandSetHandler(g_H, "togglePitchLock", nullptr, nullptr);
+    if (g_commandSet && g_H && CU_HOST_HAS_FN(g_H, commandSetHandler)) {
+        g_H->commandSetHandler(g_H, "togglePitchLock", nullptr, nullptr);
+        g_H->commandSetHandler(g_H, "previousGroup", nullptr, nullptr);
+        g_H->commandSetHandler(g_H, "noteEffects", nullptr, nullptr);
+    }
     g_commandSet = false;
 
     if (g_selAdded) {
@@ -2486,11 +2696,15 @@ void deactivate()
         }
     }
 
+    fxui::stop();
+    rt::stop();
     ghostForget();
     hintForget();
     g_selSuppressor.clear();
     g_lastCapturedIds.clear();
     g_lastGroupSnapshot.clear();
+    g_lastSelIds.clear();
+    g_history.clear();
     g_directSize.clear();
     g_loggedOversized = false;
 }
@@ -2498,11 +2712,16 @@ void deactivate()
 void onHostEvent(void*, CuEvent ev)
 {
     if (ev == CU_EVENT_PROJECT_CHANGED) {
+        fxui::projectChanged();
         g_selSuppressor.clear();
         g_lastCapturedIds.clear();
         g_lastGroupSnapshot.clear();
+        g_lastSelIds.clear();
         g_directSize.clear();
         g_loggedOversized = false;
+        // The core cannot name the active project (before 1.3.0): the groups of the one left are forgotten.
+        if (g_history.size() > 0) g_H->log(g_H, CU_LOG_INFO, "previous group: %zu group(s) forgotten (project changed)", g_history.size());
+        g_history.clear();
     } else if (ev == CU_EVENT_SHUTDOWN) {
         deactivate();
     }
@@ -2514,6 +2733,7 @@ void setAdapterHandlers()
     ev::Handlers evh{};
     evh.editStepUndo        = &onEditStepUndo;
     evh.editStepRedo        = &onEditStepRedo;
+    evh.editStepAdded       = &onEditStepAdded;
     evh.postSelChange       = &onPostSelChange;
     evh.directSize          = &onDirectSize;
     evh.trimApply           = &onTrimApply;
@@ -2579,6 +2799,7 @@ extern "C" CU_EXPORT int CubaysModMain(const CuHost* host)
         return 1;
     }
     g_H = host;
+    ghost::setHost(host);
     g_uiThreadId = GetCurrentThreadId();
     g_deactivated = false;
     refreshAndGetZhUi();
@@ -2603,6 +2824,10 @@ extern "C" CU_EXPORT int CubaysModMain(const CuHost* host)
         return 1;
     }
 
+    // 5b. The Range Selection tool part (its own checks and hooks; without it the rest of the mod runs on).
+    startRangeTool();
+    fxui::start(host, { &onNoteEffectsRefused, &onEffectTemplate });
+
     // 6. Subscribe to MSelection::ChangeEvent and Cubays lifecycle events.
     g_selAdded = ev::addSelectionListener(&onSelectionChange);
     if (!g_selAdded) {
@@ -2620,14 +2845,23 @@ extern "C" CU_EXPORT int CubaysModMain(const CuHost* host)
 
     logToolbarVelocityBox();
 
-    // The pitch lock's key command (declared in mod.json). An older core has no commandSetHandler: the lock is then unavailable.
+    // The key commands (declared in mod.json). An older core has no commandSetHandler: they are then unavailable.
     if (!CU_HOST_HAS_FN(host, commandSetHandler)) {
-        g_H->log(g_H, CU_LOG_WARN, "key command unavailable: this core has no commandSetHandler; the pitch lock cannot be toggled");
-    } else if (host->commandSetHandler(host, "togglePitchLock", &onPitchLockCommand, nullptr) == 0) {
-        g_H->log(g_H, CU_LOG_WARN, "key command togglePitchLock is not declared in mod.json; the pitch lock cannot be toggled");
+        g_H->log(g_H, CU_LOG_WARN, "key commands unavailable: this core has no commandSetHandler; no pitch lock, no previous group, no note effects");
     } else {
-        g_commandSet = true;
-        g_H->log(g_H, CU_LOG_INFO, "key command registered: togglePitchLock");
+        const std::pair<const char*, CuCommandFn> commands[] = {
+            { "togglePitchLock", &onPitchLockCommand },
+            { "previousGroup",   &onPreviousGroupCommand },
+            { "noteEffects",     &onNoteEffectsCommand },
+        };
+        for (const auto& [id, fn] : commands) {
+            if (host->commandSetHandler(host, id, fn, nullptr) == 0) {
+                g_H->log(g_H, CU_LOG_WARN, "key command %s is not declared in mod.json", id);
+            } else {
+                g_commandSet = true;
+                g_H->log(g_H, CU_LOG_INFO, "key command registered: %s", id);
+            }
+        }
     }
 
     // 8. Restore saved Cuantify selection if enabled in settings.

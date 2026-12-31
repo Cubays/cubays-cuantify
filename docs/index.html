@@ -164,8 +164,9 @@ footer p{max-width:80ch}
 
 <header class="top">
   <div class="wrap">
-    <a class="brand" href="#top">Cuantify</a><span class="ver">1.2.1</span>
+    <a class="brand" href="#top">Cuantify</a><span class="ver">1.2.2</span>
     <span class="spacer"></span>
+    <a class="toplink" href="effects/">Note Effects</a>
     <a class="toplink hide-s" href="https://github.com/Cubays/cubays-cuantify#readme">README</a>
   </div>
 </header>
@@ -327,7 +328,78 @@ footer p{max-width:80ch}
   </div>
 </section>
 
-<!-- 6. settings and limits -->
+<!-- 6. scale, earlier groups, ranges -->
+<section id="more">
+  <div class="wrap">
+    <p class="kicker">8–10 · Scale, earlier groups, ranges</p>
+    <h2>Stay in the scale, bring a group back, select by pitch</h2>
+    <div class="handy">
+      <div class="block">
+        <figure class="demo paused" data-clip="scale">
+          <div class="frame">
+            <video muted loop playsinline preload="none" poster="media/scale-poster.webp" aria-label="Recording: with Snap Pitch Editing on, the ghost of a C major triad turns into D, F, A on the D row, and a click stamps those notes."><source src="media/scale.mp4" type="video/mp4"></video>
+            <button class="bigplay" type="button" aria-label="Play"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M7 4.5v15l13-7.5z"/></svg></button>
+          </div>
+        </figure>
+        <h3>8 · Follow the scale</h3>
+        <p>With <span class="path">Snap Pitch Editing</span> on in Cubase's Scale Assistant, a stamped group moves inside the scale, as Cubase's Up / Down arrow keys move selected notes: in C major, C-E-G clicked on D becomes D-F-A. With the option off, or the pitch lock on, every note keeps its interval.</p>
+        <div class="chips"><span class="chip key">Snap Pitch Editing</span><span class="chip">Scale Assistant or Chord Track</span></div>
+      </div>
+      <div class="block">
+        <figure class="demo paused" data-clip="previous">
+          <div class="frame">
+            <video muted loop playsinline preload="none" poster="media/previous-poster.webp" aria-label="Recording: after a second group was selected, one key press brings the first group back and the ghost shows it."><source src="media/previous.mp4" type="video/mp4"></video>
+            <button class="bigplay" type="button" aria-label="Play"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M7 4.5v15l13-7.5z"/></svg></button>
+          </div>
+        </figure>
+        <h3>9 · Bring back a group</h3>
+        <p>Bind a key to <span class="path">Cuantify - Previous group</span> (Settings &gt; Key Commands, category Cubays; no default key). Each press makes the next older group the template again, through the last 8 you selected, and the ghost shows it at once. The list empties when the project closes or another one becomes active.</p>
+        <div class="chips"><span class="chip key">your key</span><span class="chip">the last 8 groups</span></div>
+      </div>
+    </div>
+    <div class="split" style="margin-top:44px">
+      <div class="text">
+        <h3>10 · Select a range by pitch</h3>
+        <p>In the Key Editor, click the active <span class="path">Range Selection</span> tool button again and pick <span class="path">Only the Pitches in the Box</span>. A drag then takes the pitch rows of the box, and copy, cut, delete, duplicate, move, the time commands and most MIDI functions leave the notes on other pitches alone.</p>
+        <p><kbd>Shift</kbd>+click or <kbd>Shift</kbd>+drag corrects it: on a row that is not in the range the rows are added, on a row that is in it they are taken out.</p>
+        <figure class="menu-card" style="margin-top:16px">
+          <img src="media/range-menu.webp" width="440" height="97" loading="lazy" alt="The option menu of the Range Selection tool with two entries, All Pitches and Only the Pitches in the Box.">
+          <figcaption class="cap">The menu under the active Range Selection tool.</figcaption>
+        </figure>
+      </div>
+      <div class="media">
+        <figure class="demo paused" data-clip="range">
+          <div class="frame">
+            <video muted loop playsinline preload="none" poster="media/range-poster.webp" aria-label="Recording: a range box takes only the notes on its pitch rows; Shift+click takes a row out; duplicating repeats just the rest."><source src="media/range.mp4" type="video/mp4"></video>
+            <button class="bigplay" type="button" aria-label="Play"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M7 4.5v15l13-7.5z"/></svg></button>
+          </div>
+        </figure>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 7. note effects -->
+<section id="note-effects">
+  <div class="wrap">
+    <p class="kicker">Next · Note Effects manual</p>
+    <h2>Chain live Note effects</h2>
+    <p class="sub">Select notes or draw a range, press <span class="path">Cuantify - Note Effects</span>, and chain up to 4 live Note effects with ghost preview, named presets, and copy/paste.</p>
+    <div class="cta" style="margin-top:18px">
+      <a class="btn" href="effects/">Note Effects manual (EN)</a>
+      <a class="btn ghost" href="effects/zh-CN.html">简体中文</a>
+      <a class="btn ghost" href="effects/zh-TW.html">繁體中文</a>
+      <a class="btn ghost" href="effects/ja.html">日本語</a>
+    </div>
+    <div class="chips">
+      <span class="chip">1–4 live Note effects</span>
+      <span class="chip">Named presets</span>
+      <span class="chip">Copy / paste</span>
+    </div>
+  </div>
+</section>
+
+<!-- 8. settings and limits -->
 <section id="settings">
   <div class="wrap">
     <p class="kicker">Settings and limits</p>
@@ -348,12 +420,13 @@ footer p{max-width:80ch}
       <li>Safe for your projects: Cuantify is saved as plain Quantize Link, so Cubase without the mod opens them cleanly.</li>
       <li>The Drum Editor and its Insert Length menu are not covered.</li>
       <li>Only Cubase Pro 16.0.10 (16.0.10.208) is supported; on any other build the mod stays inactive.</li>
-      <li>The pitch lock needs a Cubays core with key-command support; the rest works without it.</li>
+      <li>The pitch lock and Previous group need a Cubays core with key-command support; the rest works without it.</li>
+      <li>Range by pitch is for the Key Editor. Delete Doubles, Note Expression and controller functions and a few others still work on every pitch; the README lists them.</li>
     </ul>
   </div>
 </section>
 
-<!-- 7. get it -->
+<!-- 8. get it -->
 <section id="get" class="get">
   <div class="wrap">
     <h2>Get Cuantify</h2>
@@ -370,7 +443,8 @@ footer p{max-width:80ch}
   <div class="wrap">
     <details>
       <summary>About the pictures</summary>
-      <p>All recordings are screen captures of Cubase Pro 16.0.5 with Cuantify 1.0.0 running, in the English interface. The notes, pitches and velocities were set up for the demo; the behaviour shown is what the mod does. The mouse pointer, the click rings and the key labels were drawn onto the recordings afterwards, from the steps that drove each take; they match what happened on screen but Cubase itself does not show them (the key shown for the pitch lock is just the one bound for the demo). Each clip returns to its starting state at the end by using undo.</p>
+      <p>The recordings for points 1 to 7 are screen captures of Cubase Pro 16.0.5 with Cuantify 1.0.0 running, in the English interface. The notes, pitches and velocities were set up for the demo; the behaviour shown is what the mod does. The mouse pointer, the click rings and the key labels were drawn onto the recordings afterwards, from the steps that drove each take; they match what happened on screen but Cubase itself does not show them (the key shown for the pitch lock is just the one bound for the demo). Each clip returns to its starting state at the end by using undo.</p>
+      <p>The clips and the menu picture for points 8 to 10 come from Cubase Pro 16.0.10 with Cuantify 1.2.2. Those clips are put together from screen captures taken after each step, so the picture steps from one state to the next; the pointer and the key labels are drawn on, and the keys shown for Previous group and for Duplicate are the ones set in the demo Cubase.</p>
     </details>
   </div>
 </section>
@@ -390,6 +464,21 @@ footer p{max-width:80ch}
 
   /* ---------- clips: cue points (seconds, caption) ---------- */
   var CLIPS={
+    scale:{src:"media/scale.mp4",poster:"media/scale-poster.webp",cues:[
+      [0,"A chord is selected; Snap Pitch Editing is on, C major"],
+      [2.5,"The ghost keeps to the scale: on D it is D-F-A"],
+      [5.6,"Further along it becomes F-A-C"],
+      [8,"Every stamped note is in the scale"]]},
+    previous:{src:"media/previous.mp4",poster:"media/previous-poster.webp",cues:[
+      [0,"A chord was selected, then an arpeggio"],
+      [2.5,"The ghost is the newest group, the arpeggio"],
+      [4.1,"One press brings back the chord"],
+      [6.1,"A click stamps it"]]},
+    range:{src:"media/range.mp4",poster:"media/range-poster.webp",cues:[
+      [0,"Range Selection, Only the Pitches in the Box"],
+      [3,"Drag a box: only its pitches are taken, not the bass"],
+      [6.2,"Shift+click a row in the range to take it out"],
+      [8.2,"Duplicate repeats only what is left"]]},
     copy:{src:"media/copy.mp4",poster:"media/copy-poster.webp",cues:[
       [0,"The note you touched last is the template"],
       [0.6,"Hover with Draw: a ghost previews the new note"],

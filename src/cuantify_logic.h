@@ -17,7 +17,8 @@ constexpr int32_t  kMinPitch              = 0;
 constexpr int32_t  kMaxPitch              = 127;
 constexpr int32_t  kMinVelocity           = 1;
 constexpr int32_t  kMaxVelocity           = 127;
-constexpr int32_t  kNoAnchorPitch         = -1;     // TemplateState::anchorPitch before any note was captured
+constexpr int32_t  kNoAnchorPitch         = -1;     // TemplateState::anchorPitch / framedPitch before any note was captured
+constexpr int32_t  kOctave                = 12;
 
 // Group template cap: 256 notes covers every practical chord, arpeggio, or multi-bar
 // phrase while ensuring an accidental Ctrl+A on a dense piano/orchestral part cannot
@@ -74,6 +75,8 @@ struct TemplateState {
     double                    anchorLengthTicks = 0.0;
     int32_t                   anchorVelocity    = 100;
     int32_t                   anchorPitch       = kNoAnchorPitch; // stored pitch (no transpose display) of the anchor note
+    int32_t                   framedPitch       = kNoAnchorPitch; // stored pitch the anchor had when the notes were captured: stamps and
+                                                                  // pitch-only edits move anchorPitch, never this one
     uint64_t                  anchorId          = 0;              // opaque identity token of the anchor note (never dereferenced)
     size_t                    anchorSetSize     = 0;              // notes of the set the anchor belongs to (1 = single note)
     std::vector<TemplateItem> items;            // items[0] is always anchor (dt=0, dp=0)
@@ -135,7 +138,7 @@ struct StampedNoteSpec {
     double  lengthTicks = 120.0;
     int32_t pitch       = 60;
     int32_t velocity    = 100;
-    int32_t dp          = 0;
+    size_t  item        = 0;     // index in TemplateState::items
     bool    isAnchor    = false;
 };
 
@@ -201,6 +204,12 @@ constexpr uint32_t kModAlt   = 2;
 // the raw Alt bit of the mask, 0x23F1BB0; it is no Tool Modifiers entry). The caller still tests "pointer over a note".
 bool toolInsertsOnClick(bool drawTool, bool selectTool, bool altHeld);
 
+// A recall leaves the editor's selection as it was, so a click on it raises no selection event. Whether a press on a selected
+// note touches the selection again: after a recall (GroupHistory::recalled), a plain left press with the Object Selection or
+// the Draw tool. The other tools act on the note without touching it; Shift / Ctrl / Alt presses change or copy the selection,
+// which Cubase reports itself.
+bool pressTouchesSelection(bool recalled, bool leftButton, bool modifierHeld, bool selectTool, bool drawTool);
+
 // Whether the hover ghost may show for the viewer's Length Quantize value: `ghost` is the master switch; a value other than
 // Cuantify needs `ghostOtherValues` as well (then the ghost is one stock note: Cubase's own insert length and velocity).
 bool ghostAllowedForSnap(bool ghostOn, bool ghostOtherValues, bool snapIsCuantify);
@@ -241,11 +250,61 @@ bool updateGroupSnapshotNote(TemplateState& tpl, GroupSnapshot& snapshot,
                              uint64_t noteId, double newStartTicks,
                              int32_t newPitch, double newLengthTicks, int32_t newVelocity);
 
-// Computes all stamped notes for a group template at (anchorStartTicks, anchorPitch).
+// --- pitches of a group with its anchor on `anchorPitch` (stored pitches, one per template item; empty when tpl is no group) ---
+// Everything a group shows or writes takes its pitches from one of these two: hover ghost, stamp, Alt pitch drag, chord audition.
+// A pitch outside 0..127 means "this note is dropped there".
+
+// Every note keeps its interval to the anchor.
+std::vector<int32_t> plainGroupPitches(const TemplateState& tpl, int32_t anchorPitch);
+
+// Asks Cubase's Snap Pitch Editing for one pitch: `pitch` comes in already moved by `delta` (its sign is the direction the scale
+// is searched in; 0 = the nearest scale note, up on a tie) and goes out on a scale note; false = no answer.
+using SnapPitchFn = bool (*)(void* user, int32_t& pitch, double projTime, int32_t delta);
+
+// Where one item of the group lands: the scale is asked at the note's own project time, for the pitch the editor displays there.
+struct GroupNotePlace {
+    bool    usable        = false;
+    double  projTime      = 0.0;
+    int32_t displayOffset = 0;       // displayed minus stored pitch (transpose display)
+};
+// Project time for a scale question: rounded to a millionth, so the ghost and the stamp of one click, which reach the time over
+// different conversions, ask on the same side of a chord change.
+double scaleTime(double projTime);
+
+// The group moved inside the scale like Cubase's arrow keys do it, from the framed pitches to the clicked row: whole octaves first,
+// then every note one step at a time, as many steps as the anchor needs in the scale at that note's time to reach the row. On the
+// framed row and whole octaves from it no step is needed: every other note is asked once with delta 0, as Cubase asks for notes
+// moved in time only, so it lands in the scale of its own time there too. Not with the keyboard folded: the snap answers with
+// visible rows only, however far away, so there every note keeps its plain interval, as in Cubase's own octave move. Always from the
+// framed pitches, so the result depends on the row only, not on earlier stamps. The anchor itself is where the click put it. A note
+// keeps its plain interval when the scale gives no answer, a step leaves 0..127 or goes the wrong way. `places` has one entry per item.
+std::vector<int32_t> scaleGroupPitches(const TemplateState& tpl, int32_t anchorPitch, const std::vector<GroupNotePlace>& places,
+                                       bool keyboardFolded, SnapPitchFn snap, void* user);
+
+// What a hover's group pitches were asked for. A large group costs up to some milliseconds to ask (one or more questions per note), so
+// while the pointer moves inside one grid cell and row its answer is used again for a moment. Nothing tells the mod that the scale or
+// the chord track changed: that is why the answer ages, and a pointer that has rested longer always asks again.
+struct HoverAsk {
+    uint64_t  atMs        = 0;       // when Cubase was asked; 0 = never
+    uintptr_t viewerKey   = 0;       // identities, never dereferenced
+    uintptr_t ctxKey      = 0;
+    uint64_t  tplSeq      = 0;
+    double    snapped     = 0.0;
+    int32_t   anchorPitch = kNoAnchorPitch; // stored pitch
+    bool      scaleOn     = false;
+    bool      pitchLock   = false;
+    bool      transposed  = false;
+    bool      folded      = false;
+};
+constexpr size_t   kHoverAskAlwaysNotes = 64;   // up to this size the group is asked on every move
+constexpr uint64_t kHoverAskMaxAgeMs    = 100;
+bool hoverAnswerStillGood(const HoverAsk& last, const HoverAsk& now, size_t notes);
+
+// Computes all stamped notes for a group template at anchorStartTicks, on `pitches` (plainGroupPitches / scaleGroupPitches).
 // Out-of-range pitches (< 0 or > 127) are dropped.
 // useTemplateVelocity = every note keeps its own template velocity; otherwise all take stockVelocity.
 GroupStampResult buildGroupStamp(const TemplateState& tpl,
-                                 double anchorStartTicks, int32_t anchorPitch,
+                                 double anchorStartTicks, const std::vector<int32_t>& pitches,
                                  bool useTemplateVelocity, int32_t stockVelocity);
 
 // True when the template carries a velocity that differs from the toolbar box, i.e. selecting it gives the
@@ -269,8 +328,8 @@ struct GhostPlan {
 };
 
 // No template: one note, stock length, toolbar velocity. Single: anchor length, template or toolbar
-// velocity. Group: the stamp (notes whose pitch leaves 0..127 are dropped).
-GhostPlan buildGhostPlan(const TemplateState& tpl, int32_t anchorPitch,
+// velocity. Group: the stamp on `groupPitches` (notes whose pitch leaves 0..127 are dropped).
+GhostPlan buildGhostPlan(const TemplateState& tpl, int32_t anchorPitch, const std::vector<int32_t>& groupPitches,
                          bool useTemplateVelocity, int32_t toolbarVelocity);
 
 // View-local pixel rectangle {left, top, right, bottom}, as Cubase's PKeyEditViewer::getEventRect gives it.
@@ -294,8 +353,7 @@ double  computeGroupResizeDelta(double currentAnchorLengthTicks, double initialA
 double  applyGroupLengthDelta(double initialNoteLengthTicks, double deltaTicks);
 
 // Relative preservation for Alt-pitch drag and vertical velocity drag on a stamped group.
-// resolveRelativePitch returns false when newAnchorPitch + dp leaves 0..127 (dropped, matching stamp).
-bool    resolveRelativePitch(int32_t newAnchorPitch, int32_t dp, int32_t& outPitch);
+bool    pitchInRange(int32_t pitch);                 // 0..127; a note outside is dropped, in the stamp and in a pitch drag
 int32_t computeRelativePitch(int32_t newAnchorPitch, int32_t dp);
 int32_t computeRelativeVelocity(int32_t initialNoteVel, int32_t newAnchorVel, int32_t initialAnchorVel);
 
@@ -348,12 +406,12 @@ struct ExtraPlan {
     bool    setVelocity  = false;  // Update: the anchor velocity moved
 };
 // What an anchor pitch / velocity change does to one stamped extra: out-of-range extras leave the part (Drop), come back
-// when the pitch returns (Restore, which sets velocity itself), the others follow (Update).
-ExtraPlan planExtraUpdate(bool hasNote, bool inPart, int32_t dp, int32_t anchorPitchBefore, int32_t anchorPitchAfter,
-                          int32_t anchorVelBefore, int32_t anchorVelAfter);
-// An extra sounds with the anchor (chord audition) when it is in the part, starts with the anchor and still sits on its
-// relative pitch (a failed drop leaves it on the anchor's absolute pitch: not part of the chord).
-bool isChordAuditionMember(bool inPart, bool hasNote, double dtTicks, int32_t anchorPitch, int32_t dp, int32_t actualPitch);
+// when the pitch returns (Restore, which sets velocity itself), the others follow (Update). targetPitch = where the group has
+// this extra for the new anchor pitch.
+ExtraPlan planExtraUpdate(bool hasNote, bool inPart, int32_t targetPitch, bool anchorPitchMoved, bool anchorVelocityMoved);
+// An extra sounds with the anchor (chord audition) when it is in the part, starts with the anchor and sits on its pitch in the
+// group (a failed drop leaves it on the anchor's absolute pitch: not part of the chord).
+bool isChordAuditionMember(bool inPart, bool hasNote, double dtTicks, int32_t targetPitch, int32_t actualPitch);
 // Drag-length of an extra is rewritten only when the target differs from its current length by 1e-6 or more.
 bool extraLengthNeedsUpdate(double targetPartLen, double currentPartLen);
 
@@ -363,6 +421,14 @@ PitchLockToggle decidePitchLockToggle(bool lockOn, bool snapIsCuantify, bool has
 // The short reason shown at the pointer when the lock could not be turned on. nullptr = nothing to show: the toggle worked, or
 // the pointer is not over a Key Editor (the log line is the only answer then).
 const char16_t* pitchLockRefusalHint(PitchLockToggle verdict, bool pointerOverKeyEditor, bool zh);
+// --- "Previous group" key command (the list itself: cuantify_history.h) ---
+enum class GroupRecall { Done, NotCuantify, NothingToSwitchTo };
+// As pitchLockRefusalHint: the short reason shown at the pointer when nothing was switched.
+const char16_t* groupRecallHint(GroupRecall verdict, bool pointerOverKeyEditor, bool zh);
+// The same for the "Note Effects" command and for notes that could not be written.
+enum class NoteEffectsHint : uint8_t { NothingChosen, Recording, Locked, NotWritten, Kept };
+const char16_t* noteEffectsHint(NoteEffectsHint what, bool zh);
+
 // Where it goes: above the pointer, starting a little left of it; pushed inside the visible area, below the pointer when there
 // is no room above. The view's coordinates do not start at the visible edge, so hintArea (every place the box may take) is
 // repainted first and the clip of that paint tells what of it is visible.
@@ -519,16 +585,18 @@ struct GhostKey {
     bool      pitchLock = false;   // anchor pitch locked to the template's
     double    stockLen  = 0.0;     // a stock ghost's insert length (it changes with the Quantize grid within one cell)
     int32_t   snapIdx   = -1;      // the viewer's Length Quantize value (a stock ghost's length depends on it)
+    std::vector<int32_t> groupPitches; // pitches of a group: they change with the scale, its option and the chord track
 
     bool operator==(const GhostKey& o) const
     {
         return snapped == o.snapped && pitch == o.pitch && tplSeq == o.tplSeq &&
                velBits == o.velBits && ctxKey == o.ctxKey && pitchLock == o.pitchLock && snapIdx == o.snapIdx &&
-               stockLen == o.stockLen;
+               stockLen == o.stockLen && groupPitches == o.groupPitches;
     }
 };
 GhostKey makeGhostKey(double snapped, int32_t displayedPitch, int32_t lockedStoredPitch, bool cuantifyOn, uint64_t templateSeq,
-                      int32_t snapIdx, bool templateVelocity, int32_t toolbarVelocity, uintptr_t ctxKey, double stockLen);
+                      int32_t snapIdx, bool templateVelocity, int32_t toolbarVelocity, uintptr_t ctxKey, double stockLen,
+                      std::vector<int32_t> groupPitches);
 
 // First tests of a mouse move over a Key Editor, in the order they are made. Hide carries the log reason; Ignore returns
 // without touching the ghost (Cubase's own onMouseDown is on the stack).
